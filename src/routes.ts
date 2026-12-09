@@ -48,7 +48,7 @@ export function mountRoutes(webServer: WebServerService, deps: RouteDeps): () =>
     webServer.register({
       kind: 'exact',
       path: `${API_PREFIX}/status`,
-      handler: guarded(['GET', 'POST'], (_request, response) => {
+      handler: guarded(['GET'], (_request, response) => {
         sendJson(response, 200, { ok: true, skillsRoot: deps.skillsRoot })
       }),
     }),

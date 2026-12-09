@@ -32,16 +32,25 @@ describe('status route', () => {
   })
 
   it('rejects an unsupported method', async () => {
-    const res = await setup().request('DELETE', '/dsh-skills-manager/api/status', {
+    const res = await setup().request('POST', '/dsh-skills-manager/api/status', {
       headers: { origin: 'http://127.0.0.1:3080' },
     })
     expect(res.status).toBe(405)
   })
 })
 
-describe('state-changing requests', () => {
-  it('are rejected without an Origin header', async () => {
-    const res = await setup().request('POST', '/dsh-skills-manager/api/status', { body: {} })
+describe('host check', () => {
+  it('rejects a request whose Host is not loopback, even when Origin matches it (DNS rebinding)', async () => {
+    const res = await setup().request('GET', '/dsh-skills-manager/api/status', {
+      headers: { host: 'evil.example:3080', origin: 'http://evil.example:3080', 'sec-fetch-site': 'same-origin' },
+    })
     expect(res.status).toBe(403)
+  })
+
+  it('accepts localhost as the Host', async () => {
+    const res = await setup().request('GET', '/dsh-skills-manager/api/status', {
+      headers: { host: 'localhost:3080', origin: 'http://localhost:3080' },
+    })
+    expect(res.status).toBe(200)
   })
 })
