@@ -265,7 +265,7 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
     async update(name, { confirm }) {
       assertSafeFolderName(name)
       return serialized(name, async () => {
-        const record = await readInstallRecord(join(skillsRoot, name))
+        const record = await managedRecord(join(skillsRoot, name))
         if (record === null) throw new NotManagedError(`「${name}」不是本插件安装的技能`)
         if (!confirm) {
           throw new ConfirmationRequiredError(`更新「${name}」需要确认`, { name, source: record.source })
@@ -281,9 +281,7 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
       assertSafeFolderName(name)
       const target = join(skillsRoot, name)
       return serialized(name, async () => {
-        // A link or junction is never ours to delete, even if what it points at has an Install Record.
-        const isFolder = await lstat(target).then(stats => stats.isDirectory(), () => false)
-        const record = isFolder ? await readInstallRecord(target) : null
+        const record = await managedRecord(target)
         if (record === null) throw new NotManagedError(`「${name}」不是本插件安装的技能`)
         if (!confirm) {
           throw new ConfirmationRequiredError(`卸载「${name}」需要确认`, { name, source: record.source })
@@ -335,6 +333,16 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
 function toManagedSkill(name: string, record: InstallRecord): ManagedSkill {
   const { source, skillId, pageUrl, installedAt, updatedAt } = record
   return { name, source, skillId, pageUrl, installedAt, updatedAt }
+}
+
+/**
+ * The Install Record of a Managed Skill's folder, or null when there is none.
+ * A link or junction is never ours to update or delete, even if what it points
+ * at has an Install Record; listManaged skips links for the same reason.
+ */
+async function managedRecord(dir: string): Promise<InstallRecord | null> {
+  const isFolder = await lstat(dir).then(stats => stats.isDirectory(), () => false)
+  return isFolder ? readInstallRecord(dir) : null
 }
 
 /** Content Hash of the files on disk, Install Record excluded; null when they cannot be read. */

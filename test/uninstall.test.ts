@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -73,4 +73,25 @@ describe('uninstall', () => {
       expect(await readdir(skillsRoot)).toEqual(['find-skills'])
     },
   )
+})
+
+describe('a link in the skills folder', () => {
+  it('is never updated or uninstalled, even when it points at a Managed Skill', async () => {
+    const m = manager()
+    // A real Managed Skill outside the skills folder, linked in as `linked`.
+    const elsewhere = join(sandbox, 'elsewhere')
+    await mkdir(elsewhere)
+    await writeFile(join(elsewhere, 'SKILL.md'), '# mine')
+    await writeFile(join(elsewhere, INSTALL_RECORD), JSON.stringify({
+      source: 'vercel-labs/skills', skillId: 'find-skills', pageUrl: 'https://www.skills.sh/vercel-labs/skills/find-skills',
+      contentHash: 'x', installedAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    await mkdir(skillsRoot, { recursive: true })
+    await symlink(elsewhere, join(skillsRoot, 'linked'), 'junction')
+
+    await expect(m.uninstall('linked', { confirm: true })).rejects.toBeInstanceOf(NotManagedError)
+    await expect(m.update('linked', { confirm: true })).rejects.toBeInstanceOf(NotManagedError)
+    expect(await readFile(join(elsewhere, 'SKILL.md'), 'utf8')).toBe('# mine')
+    expect(await readdir(skillsRoot)).toEqual(['linked'])
+  })
 })
