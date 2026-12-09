@@ -1,0 +1,46 @@
+# dsh-skills-manager
+
+在 DeepSeek Harness (DSH) 的 WebUI 设置页里搜索、安装、更新和卸载 [Skills.sh](https://www.skills.sh/) 技能的插件。
+
+## 安装
+
+```sh
+dsh plugin --profile web add github:Daemon0228/dsh-skills-manager
+```
+
+然后运行 `dsh web`，打开 设置 →「技能管理」。
+
+**前置条件**
+
+- DSH `>=0.2.2-rc.3 <0.3.0-0`（开发和测试用的是 `0.2.2-rc.5`）：`npm i -g @deepseek-ai/dsh`
+- `dsh plugin` 会调用系统里的 `pnpm`，需要先装好：`npm i -g pnpm@11`
+
+仓库里提交了构建产物（`lib/`、`client/`），从 GitHub 安装时不需要构建，也不会触发 pnpm 的构建脚本拦截（见 `docs/adr/0003-commit-build-output.md`）。
+
+## 技能装在哪里
+
+插件只在 DSH 的用户级技能目录里读写：设置了 `DSH_HOME` 时是 `$DSH_HOME/skills`，否则是 `~/.dsh/skills`。DSH 会监视这个目录，新装的技能会被自动发现。
+
+## 开发
+
+```sh
+npm install
+npm run build      # 编译后端到 lib/，打包前端到 client/client.js
+npm run typecheck  # 后端、前端、测试三套 tsconfig
+npm test           # vitest
+```
+
+改完代码后要运行 `npm run build`，并把 `lib/` 和 `client/` 一起提交。
+
+本地联调：
+
+```sh
+dsh plugin --profile web add file:<本仓库的绝对路径>
+dsh web
+```
+
+## 文档
+
+- 术语：`GLOSSARY.md`
+- 关键决策：`docs/adr/`
+- 需求规格：[Issue #1](https://github.com/Daemon0228/dsh-skills-manager/issues/1)
