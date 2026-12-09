@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { mountRoutes } from '../src/routes.js'
+import { createSkillsManager } from '../src/skills-manager.js'
 import { FakeWebServer } from './helpers/fake-web-server.js'
 
 function setup() {
   const server = new FakeWebServer()
-  mountRoutes(server, { skillsRoot: '/home/alice/.dsh/skills', skillsSh: { search: async () => [], describe: async () => null } })
+  mountRoutes(server, createSkillsManager({ skillsRoot: '/home/alice/.dsh/skills', skillsSh: { search: async () => [], describe: async () => null } }))
   return server
 }
 

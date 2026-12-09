@@ -72,14 +72,14 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
       const body = (await response.json().catch(() => null)) as { skills?: unknown } | null
       if (!body || !Array.isArray(body.skills)) throw new NetworkError('Skills.sh 返回了无法识别的搜索结果')
 
-      return body.skills.flatMap((hit: Record<string, unknown>): CatalogSkill[] => {
-        const { source, skillId } = hit
+      return body.skills.flatMap((entry: Record<string, unknown>): CatalogSkill[] => {
+        const { source, skillId } = entry
         if (!isValidSource(source) || !isValidSkillId(skillId)) return []
         return [{
           source,
           skillId,
-          name: typeof hit.name === 'string' ? hit.name : skillId,
-          installs: typeof hit.installs === 'number' ? hit.installs : 0,
+          name: typeof entry.name === 'string' ? entry.name : skillId,
+          installs: typeof entry.installs === 'number' ? entry.installs : 0,
           pageUrl: skillPageUrl(source, skillId),
         }]
       }).slice(0, SEARCH_LIMIT)
@@ -89,9 +89,9 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
       const response = await get(skillPageUrl(source, skillId))
       if (!response.ok) throw new NetworkError(`Skills.sh 页面请求失败（HTTP ${response.status}）`)
       const html = await response.text()
-      const match = /<meta\s+name="description"\s+content="([^"]*)"/i.exec(html)
-      if (!match) return null
-      const description = decodeEntities(match[1]!)
+      const content = metaDescription(html)
+      if (content === null) return null
+      const description = decodeEntities(content)
       // Skills.sh answers 200 for unknown skills, with a generated placeholder description.
       if (description.endsWith(`published by ${source}.`) && description.includes('an installable skill for AI agents')) {
         return null
@@ -99,6 +99,17 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
       return description
     },
   }
+}
+
+/** The content of `<meta name="description">`, whatever the attribute order or quoting. */
+function metaDescription(html: string): string | null {
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = new Map(
+      [...tag.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(m => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? '']),
+    )
+    if (attrs.get('name')?.toLowerCase() === 'description') return attrs.get('content') ?? null
+  }
+  return null
 }
 
 function decodeEntities(text: string): string {

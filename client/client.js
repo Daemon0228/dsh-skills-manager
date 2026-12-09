@@ -124,18 +124,19 @@ const DEBOUNCE_MS = 300;
 function SearchView() {
 	const [query, setQuery] = (0, react.useState)("");
 	const [result, setResult] = (0, react.useState)({ state: "idle" });
-	const [attempt, setAttempt] = (0, react.useState)(0);
+	const [retryCount, setRetryCount] = (0, react.useState)(0);
 	(0, react.useEffect)(() => {
 		const q = query.trim();
 		if (q.length < MIN_QUERY_LENGTH) {
 			setResult({ state: "idle" });
 			return;
 		}
+		setResult({ state: "loading" });
 		let cancelled = false;
 		const timer = setTimeout(() => {
-			setResult({ state: "loading" });
 			searchSkills(q).then((skills) => !cancelled && setResult({
 				state: "ok",
+				query: q,
 				skills
 			})).catch((error) => !cancelled && setResult({
 				state: "error",
@@ -146,7 +147,7 @@ function SearchView() {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [query, attempt]);
+	}, [query, retryCount]);
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 		style: styles.column,
 		children: [
@@ -170,7 +171,7 @@ function SearchView() {
 				style: styles.error,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: ["搜索失败：", result.message] }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 					style: styles.button,
-					onClick: () => setAttempt((n) => n + 1),
+					onClick: () => setRetryCount((n) => n + 1),
 					children: "重试"
 				})]
 			}),
@@ -178,7 +179,7 @@ function SearchView() {
 				style: styles.muted,
 				children: [
 					"没有找到与「",
-					query.trim(),
+					result.query,
 					"」相关的技能。"
 				]
 			}),

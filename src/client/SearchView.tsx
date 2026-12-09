@@ -8,13 +8,13 @@ const DEBOUNCE_MS = 300
 type SearchState =
   | { state: 'idle' }
   | { state: 'loading' }
-  | { state: 'ok'; skills: CatalogSkill[] }
+  | { state: 'ok'; query: string; skills: CatalogSkill[] }
   | { state: 'error'; message: string }
 
 export function SearchView() {
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<SearchState>({ state: 'idle' })
-  const [attempt, setAttempt] = useState(0)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
     const q = query.trim()
@@ -22,18 +22,19 @@ export function SearchView() {
       setResult({ state: 'idle' })
       return
     }
+    // Show loading at once so results for the previous query never sit next to the new one.
+    setResult({ state: 'loading' })
     let cancelled = false
     const timer = setTimeout(() => {
-      setResult({ state: 'loading' })
       searchSkills(q)
-        .then(skills => !cancelled && setResult({ state: 'ok', skills }))
+        .then(skills => !cancelled && setResult({ state: 'ok', query: q, skills }))
         .catch((error: unknown) => !cancelled && setResult({ state: 'error', message: error instanceof Error ? error.message : String(error) }))
     }, DEBOUNCE_MS)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [query, attempt])
+  }, [query, retryCount])
 
   return (
     <div style={styles.column}>
@@ -49,11 +50,11 @@ export function SearchView() {
       {result.state === 'error' && (
         <div role="alert" style={styles.error}>
           <span>搜索失败：{result.message}</span>
-          <button style={styles.button} onClick={() => setAttempt(n => n + 1)}>重试</button>
+          <button style={styles.button} onClick={() => setRetryCount(n => n + 1)}>重试</button>
         </div>
       )}
       {result.state === 'ok' && result.skills.length === 0 && (
-        <div style={styles.muted}>没有找到与「{query.trim()}」相关的技能。</div>
+        <div style={styles.muted}>没有找到与「{result.query}」相关的技能。</div>
       )}
       {result.state === 'ok' && result.skills.length > 0 && (
         <ul style={styles.list}>

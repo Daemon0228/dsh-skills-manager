@@ -18,7 +18,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 describe('Skills.sh client: search', () => {
-  it('maps search hits to Catalog Skills with their Skills.sh page', async () => {
+  it('maps search results to Catalog Skills with their Skills.sh page', async () => {
     const { fetchImpl, calls } = fakeFetch({
       'https://www.skills.sh/api/search': () =>
         json({
@@ -29,10 +29,10 @@ describe('Skills.sh client: search', () => {
     })
     const client = createSkillsShClient({ fetchImpl })
 
-    const hits = await client.search('find')
+    const skills = await client.search('find')
 
     expect(calls[0]).toBe('https://www.skills.sh/api/search?q=find&limit=20')
-    expect(hits).toEqual([
+    expect(skills).toEqual([
       {
         source: 'vercel-labs/skills',
         skillId: 'find-skills',
@@ -60,7 +60,7 @@ describe('Skills.sh client: search', () => {
     expect(calls[0]).toBe('https://www.skills.sh/api/search?q=react+%26+next&limit=20')
   })
 
-  it('drops hits with a malformed source or skill id', async () => {
+  it('drops entries with a malformed source or skill id', async () => {
     const { fetchImpl } = fakeFetch({
       'https://www.skills.sh/api/search': () =>
         json({
@@ -71,8 +71,8 @@ describe('Skills.sh client: search', () => {
           ],
         }),
     })
-    const hits = await createSkillsShClient({ fetchImpl }).search('xx')
-    expect(hits.map(h => h.skillId)).toEqual(['ok'])
+    const skills = await createSkillsShClient({ fetchImpl }).search('xx')
+    expect(skills.map(s => s.skillId)).toEqual(['ok'])
   })
 
   it('throws a NetworkError when Skills.sh cannot be reached', async () => {
@@ -105,6 +105,14 @@ describe('Skills.sh client: describe', () => {
       'https://www.skills.sh/a/b/nope': () => page('nope — an installable skill for AI agents, published by a/b.'),
     })
     expect(await createSkillsShClient({ fetchImpl }).describe('a/b', 'nope')).toBeNull()
+  })
+
+  it('reads the description whatever the attribute order or quoting', async () => {
+    const { fetchImpl } = fakeFetch({
+      'https://www.skills.sh/a/b/c': () =>
+        new Response(`<meta property="og:title" content="x"><meta content='Reordered' data-x="1" NAME="Description">`),
+    })
+    expect(await createSkillsShClient({ fetchImpl }).describe('a/b', 'c')).toBe('Reordered')
   })
 
   it('returns null when the page has no description', async () => {

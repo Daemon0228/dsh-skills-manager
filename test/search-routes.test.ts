@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mountRoutes } from '../src/routes.js'
+import { createSkillsManager } from '../src/skills-manager.js'
 import { NetworkError, type CatalogSkill, type SkillsShClient } from '../src/skills-sh.js'
 import { FakeWebServer } from './helpers/fake-web-server.js'
 
@@ -20,7 +21,7 @@ function setup(client: Partial<SkillsShClient>) {
     describe: async () => null,
     ...client,
   }
-  mountRoutes(server, { skillsRoot: '/home/alice/.dsh/skills', skillsSh })
+  mountRoutes(server, createSkillsManager({ skillsRoot: '/home/alice/.dsh/skills', skillsSh }))
   return server
 }
 
