@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { BadBodyError, isTrustedLocalRequest, readJsonBody, sendJson } from './http.js'
 import { UnsafePathError } from './path-guard.js'
-import { ConfirmationRequiredError, InvalidRequestError, SwapFailedError, type SkillsManager } from './skills-manager.js'
+import { ConfirmationRequiredError, InvalidRequestError, NotManagedError, SwapFailedError, type SkillsManager } from './skills-manager.js'
 import { NetworkError, SourceGoneError } from './skills-sh.js'
 
 export const API_PREFIX = '/dsh-skills-manager/api'
@@ -48,6 +48,7 @@ function errorResponse(error: unknown): [number, Record<string, unknown>] {
   const message = error instanceof Error ? error.message : String(error)
   if (error instanceof InvalidRequestError || error instanceof BadBodyError) return [400, { error: message, code: 'invalid' }]
   if (error instanceof ConfirmationRequiredError) return [409, { error: message, code: 'confirm', existing: error.existing }]
+  if (error instanceof NotManagedError) return [404, { error: message, code: 'not-managed' }]
   if (error instanceof SourceGoneError) return [410, { error: message, code: 'source-gone' }]
   if (error instanceof UnsafePathError) return [422, { error: message, code: 'unsafe' }]
   if (error instanceof NetworkError) return [502, { error: message, code: 'network' }]
@@ -115,6 +116,22 @@ export function mountRoutes(webServer: WebServerService, manager: SkillsManager)
           { source: stringField(body, 'source'), skillId: stringField(body, 'skillId') },
           { confirm: confirmed(body) },
         )
+        sendJson(response, 200, { skill })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/check-updates`,
+      handler: guarded(['GET'], async (_request, response) => {
+        sendJson(response, 200, { checks: await manager.checkUpdates() })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/update`,
+      handler: guarded(['POST'], async (request, response) => {
+        const body = await readJsonBody(request)
+        const skill = await manager.update(stringField(body, 'name'), { confirm: confirmed(body) })
         sendJson(response, 200, { skill })
       }),
     }),

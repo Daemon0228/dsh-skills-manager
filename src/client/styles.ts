@@ -39,6 +39,8 @@ export const styles: Record<string, CSSProperties> = {
   tabActive: { ...tab, borderBottomColor: 'currentColor', opacity: 1, fontWeight: 600 },
   actions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 },
   badge: { fontSize: 12, padding: '1px 6px', borderRadius: 4, border, opacity: 0.8 },
+  badgeAttention: { fontSize: 12, padding: '1px 6px', borderRadius: 4, border: '1px solid #d48806', color: '#d48806' },
+  warning: { color: '#d4380d', fontWeight: 600 },
   button: {
     padding: '3px 10px',
     fontSize: 12,

@@ -25,6 +25,12 @@ export interface ManagedSkill {
   updatedAt: string
 }
 
+/** Mirrors UpdateCheck in src/skills-manager.ts. */
+export type UpdateCheck = { name: string; localModification: boolean } & (
+  | { status: 'up-to-date' | 'update-available' | 'source-gone' }
+  | { status: 'error'; message: string }
+)
+
 /** Mirrors ExistingSkill in src/skills-manager.ts: a folder in the way, with null Source for a hand-written skill. */
 export interface ExistingSkill {
   name: string
@@ -32,7 +38,7 @@ export interface ExistingSkill {
 }
 
 /** `code` mirrors errorResponse() in src/routes.ts. */
-export type ErrorCode = 'invalid' | 'confirm' | 'source-gone' | 'unsafe' | 'network' | 'swap-failed' | 'internal'
+export type ErrorCode = 'invalid' | 'confirm' | 'not-managed' | 'source-gone' | 'unsafe' | 'network' | 'swap-failed' | 'internal'
 
 export class ApiError extends Error {
   constructor(
@@ -87,5 +93,15 @@ export async function listManaged(): Promise<ManagedSkill[]> {
 
 export async function installSkill(source: string, skillId: string, confirm: boolean): Promise<ManagedSkill> {
   const { skill } = await post<{ skill: ManagedSkill }>('/install', { source, skillId, confirm })
+  return skill
+}
+
+export async function checkUpdates(): Promise<UpdateCheck[]> {
+  const { checks } = await request<{ checks: UpdateCheck[] }>('/check-updates')
+  return checks
+}
+
+export async function updateSkill(name: string, confirm: boolean): Promise<ManagedSkill> {
+  const { skill } = await post<{ skill: ManagedSkill }>('/update', { name, confirm })
   return skill
 }

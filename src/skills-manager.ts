@@ -1,8 +1,8 @@
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { contentHash, INSTALL_RECORD, readInstallRecord, serializeInstallRecord, type InstallRecord } from './install-record.js'
+import { contentHash, INSTALL_RECORD, readInstallRecord, readSkillFiles, serializeInstallRecord, type InstallRecord } from './install-record.js'
 import { assertSafeFolderName, safeFilePaths } from './path-guard.js'
-import { isValidSkillId, isValidSource, skillPageUrl, type CatalogSkill, type SkillsShClient } from './skills-sh.js'
+import { isValidSkillId, isValidSource, skillPageUrl, SourceGoneError, type CatalogSkill, type SkillsShClient } from './skills-sh.js'
 
 /** The request names something that cannot be a Skills.sh skill. */
 export class InvalidRequestError extends Error {
@@ -24,6 +24,11 @@ export class ConfirmationRequiredError extends Error {
   ) {
     super(message)
   }
+}
+
+/** The named folder is not a Managed Skill: it has no Install Record, or does not exist. */
+export class NotManagedError extends Error {
+  override name = 'NotManagedError'
 }
 
 /**
@@ -51,6 +56,16 @@ export interface ManagedSkill {
   updatedAt: string
 }
 
+/** The result of checking one Managed Skill against Skills.sh. */
+export type UpdateCheck = {
+  name: string
+  /** The files on disk no longer match the Content Hash in the Install Record. */
+  localModification: boolean
+} & (
+  | { status: 'up-to-date' | 'update-available' | 'source-gone' }
+  | { status: 'error'; message: string }
+)
+
 export interface SkillRef {
   source: string
   skillId: string
@@ -76,6 +91,14 @@ export interface SkillsManager {
    * @throws {ConfirmationRequiredError} when that folder exists and `confirm` is false (Overwrite).
    */
   install(skill: SkillRef, options: { confirm: boolean }): Promise<ManagedSkill>
+  /** Download every Managed Skill again and compare Content Hashes; changes nothing on disk. */
+  checkUpdates(): Promise<UpdateCheck[]>
+  /**
+   * Replace a Managed Skill with what Skills.sh serves now, from the Source in its Install Record.
+   * @throws {ConfirmationRequiredError} when `confirm` is false.
+   * @throws {NotManagedError} for an Unmanaged Skill or a missing folder.
+   */
+  update(name: string, options: { confirm: boolean }): Promise<ManagedSkill>
 }
 
 // Staged files sit one level deeper than DSH looks for SKILL.md (`<root>/<dir>/SKILL.md`),
@@ -184,6 +207,22 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
     return { files: staged, hash: contentHash(staged) }
   }
 
+  async function listManaged(): Promise<ManagedSkill[]> {
+    let entries
+    try {
+      entries = await readdir(skillsRoot, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const managed: ManagedSkill[] = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+      const record = await readInstallRecord(join(skillsRoot, entry.name))
+      if (record) managed.push(toManagedSkill(entry.name, record))
+    }
+    return managed.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
   return {
     skillsRoot,
 
@@ -196,20 +235,40 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
       return skillsSh.describe(source, skillId)
     },
 
-    async listManaged() {
-      let entries
-      try {
-        entries = await readdir(skillsRoot, { withFileTypes: true })
-      } catch {
-        return []
-      }
-      const managed: ManagedSkill[] = []
-      for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith('.')) continue
-        const record = await readInstallRecord(join(skillsRoot, entry.name))
-        if (record) managed.push(toManagedSkill(entry.name, record))
-      }
-      return managed.sort((a, b) => a.name.localeCompare(b.name))
+    listManaged,
+
+    async checkUpdates() {
+      const managed = await listManaged()
+      return Promise.all(
+        managed.map(async (skill): Promise<UpdateCheck> => {
+          const dir = join(skillsRoot, skill.name)
+          const record = await readInstallRecord(dir)
+          const localModification = record === null || (await localHash(dir)) !== record.contentHash
+          try {
+            const { hash } = await fetchFiles(skill.source, skill.skillId)
+            return { name: skill.name, status: hash === record?.contentHash ? 'up-to-date' : 'update-available', localModification }
+          } catch (error) {
+            if (error instanceof SourceGoneError) return { name: skill.name, status: 'source-gone', localModification }
+            const message = error instanceof Error ? error.message : String(error)
+            return { name: skill.name, status: 'error', localModification, message }
+          }
+        }),
+      )
+    },
+
+    async update(name, { confirm }) {
+      assertSafeFolderName(name)
+      return serialized(name, async () => {
+        const record = await readInstallRecord(join(skillsRoot, name))
+        if (record === null) throw new NotManagedError(`「${name}」不是本插件安装的技能`)
+        if (!confirm) {
+          throw new ConfirmationRequiredError(`更新「${name}」需要确认`, { name, source: record.source })
+        }
+        const { files, hash } = await fetchFiles(record.source, record.skillId)
+        const updated: InstallRecord = { ...record, contentHash: hash, updatedAt: now().toISOString() }
+        await stageAndSwap(name, files, updated)
+        return toManagedSkill(name, updated)
+      })
     },
 
     async install({ source, skillId }, { confirm }) {
@@ -247,6 +306,12 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
 function toManagedSkill(name: string, record: InstallRecord): ManagedSkill {
   const { source, skillId, pageUrl, installedAt, updatedAt } = record
   return { name, source, skillId, pageUrl, installedAt, updatedAt }
+}
+
+/** Content Hash of the files on disk, Install Record excluded; null when they cannot be read. */
+async function localHash(dir: string): Promise<string | null> {
+  const files = await readSkillFiles(dir).catch(() => null)
+  return files === null ? null : contentHash(files)
 }
 
 /** lstat, not stat: a dangling link or junction at the target still counts as something in the way. */
