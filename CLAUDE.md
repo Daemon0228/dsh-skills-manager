@@ -1,0 +1,17 @@
+# dsh-skills-manager
+
+A DeepSeek Harness (DSH) plugin that lets users search, install, update and uninstall Skills.sh skills from the DSH WebUI settings.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for Daemon0228/dsh-skills-manager, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
