@@ -25,20 +25,20 @@ export interface ManagedSkill {
   updatedAt: string
 }
 
-/** What blocks an install: its folder name and Source, or null Source for a hand-written skill. */
-export interface Existing {
+/** Mirrors ExistingSkill in src/skills-manager.ts: a folder in the way, with null Source for a hand-written skill. */
+export interface ExistingSkill {
   name: string
   source: string | null
 }
 
 /** `code` mirrors errorResponse() in src/routes.ts. */
-export type ErrorCode = 'invalid' | 'confirm' | 'source-gone' | 'unsafe' | 'network' | 'internal'
+export type ErrorCode = 'invalid' | 'confirm' | 'source-gone' | 'unsafe' | 'network' | 'swap-failed' | 'internal'
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly code: ErrorCode | undefined,
-    readonly existing?: Existing,
+    readonly existing?: ExistingSkill,
   ) {
     super(message)
   }
@@ -55,7 +55,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError('无法连接插件后端', 'network')
   }
-  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: ErrorCode; existing?: Existing }
+  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: ErrorCode; existing?: ExistingSkill }
   if (!response.ok) throw new ApiError(body.error ?? `HTTP ${response.status}`, body.code, body.existing)
   return body as T
 }

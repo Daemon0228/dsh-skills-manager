@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { ApiError, errorMessage, installSkill, type CatalogSkill, type Existing, type ManagedSkill } from './api'
+import { ApiError, errorMessage, installSkill, type CatalogSkill, type ExistingSkill, type ManagedSkill } from './api'
 import { ConfirmDialog } from './ConfirmDialog'
 import { styles } from './styles'
 
 type InstallState =
   | { state: 'idle' }
   | { state: 'installing' }
-  | { state: 'confirm'; existing: Existing; busy: boolean }
+  | { state: 'confirm'; existing: ExistingSkill; busy: boolean }
   | { state: 'error'; message: string; retryable: boolean }
 
 /**
@@ -14,10 +14,10 @@ type InstallState =
  * answers that the folder exists, the dialog names what is there and only
  * then retries with `confirm: true` (ADR 0004).
  */
-export function InstallButton({ skill, installed, onInstalled }: {
+export function InstallButton({ skill, managed, onInstalled }: {
   skill: CatalogSkill
-  /** The Managed Skill this Catalog Skill is already installed as, if any. */
-  installed: ManagedSkill | undefined
+  /** The Managed Skill this Catalog Skill already is, if any. */
+  managed: ManagedSkill | undefined
   onInstalled: (skill: ManagedSkill) => void
 }) {
   const [install, setInstall] = useState<InstallState>({ state: 'idle' })
@@ -32,15 +32,15 @@ export function InstallButton({ skill, installed, onInstalled }: {
         setInstall({ state: 'confirm', existing: error.existing, busy: false })
         return
       }
-      setInstall({ state: 'error', message: describeFailure(error), retryable: !(error instanceof ApiError && error.code === 'source-gone') })
+      setInstall({ state: 'error', ...describeFailure(error) })
     }
   }
 
   return (
     <div style={styles.actions}>
-      {installed && install.state !== 'installing' && <span style={styles.badge}>已安装</span>}
+      {managed && install.state !== 'installing' && <span style={styles.badge}>已安装</span>}
       <button style={styles.button} disabled={install.state === 'installing'} onClick={() => void run(false)}>
-        {install.state === 'installing' ? '安装中…' : installed ? '重新安装' : '安装'}
+        {install.state === 'installing' ? '安装中…' : managed ? '覆盖安装' : '安装'}
       </button>
       {install.state === 'error' && (
         <span role="alert" style={styles.error}>
@@ -65,7 +65,9 @@ export function InstallButton({ skill, installed, onInstalled }: {
   )
 }
 
-function describeFailure(error: unknown): string {
-  if (error instanceof ApiError && error.code === 'source-gone') return 'Skills.sh 上已找不到这个技能（来源已失效）'
-  return errorMessage(error)
+/** The message to show, and whether trying again can help: only for network and unexpected failures. */
+function describeFailure(error: unknown): { message: string; retryable: boolean } {
+  const code = error instanceof ApiError ? error.code : undefined
+  if (code === 'source-gone') return { message: 'Skills.sh 上已找不到这个技能（来源已失效）', retryable: false }
+  return { message: errorMessage(error), retryable: code === undefined || code === 'network' || code === 'internal' }
 }

@@ -10,7 +10,7 @@ export class UnsafePathError extends Error {
   override name = 'UnsafePathError'
 }
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
 // Control characters plus characters Windows forbids in names; `:` also blocks drive paths and NTFS streams.
 // eslint-disable-next-line no-control-regex
 const FORBIDDEN_CHARS = /[\x00-\x1f<>:"|?*\\/]/
@@ -52,6 +52,14 @@ export function safeFilePaths(paths: string[]): string[][] {
     seen.add(key)
     return segments
   })
+  // `a` and `a/b` cannot both exist: one would have to be a file and a folder at once.
+  for (const key of seen) {
+    const parts = key.split('/')
+    for (let depth = 1; depth < parts.length; depth++) {
+      const folder = parts.slice(0, depth).join('/')
+      if (seen.has(folder)) throw new UnsafePathError(`文件路径与文件夹冲突：${JSON.stringify(folder)}`)
+    }
+  }
   if (!paths.includes('SKILL.md')) throw new UnsafePathError('技能缺少 SKILL.md')
   return result
 }

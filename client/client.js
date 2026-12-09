@@ -224,7 +224,7 @@ function formatTime(iso) {
 	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("zh-CN", { hour12: false });
 }
 // src/client/ConfirmDialog.tsx
-/** DSH's Modal with 取消 / a confirm action; used before every Overwrite, Update and uninstall. */
+/** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
 function ConfirmDialog(props) {
 	const { title, children, confirmLabel, busy, onConfirm, onCancel } = props;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
@@ -253,7 +253,7 @@ function ConfirmDialog(props) {
 * answers that the folder exists, the dialog names what is there and only
 * then retries with `confirm: true` (ADR 0004).
 */
-function InstallButton({ skill, installed, onInstalled }) {
+function InstallButton({ skill, managed, onInstalled }) {
 	const [install, setInstall] = (0, react.useState)({ state: "idle" });
 	async function run(confirm) {
 		setInstall(confirm && install.state === "confirm" ? {
@@ -274,15 +274,14 @@ function InstallButton({ skill, installed, onInstalled }) {
 			}
 			setInstall({
 				state: "error",
-				message: describeFailure(error),
-				retryable: !(error instanceof ApiError && error.code === "source-gone")
+				...describeFailure(error)
 			});
 		}
 	}
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 		style: styles.actions,
 		children: [
-			installed && install.state !== "installing" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			managed && install.state !== "installing" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				style: styles.badge,
 				children: "已安装"
 			}),
@@ -290,7 +289,7 @@ function InstallButton({ skill, installed, onInstalled }) {
 				style: styles.button,
 				disabled: install.state === "installing",
 				onClick: () => void run(false),
-				children: install.state === "installing" ? "安装中…" : installed ? "重新安装" : "安装"
+				children: install.state === "installing" ? "安装中…" : managed ? "覆盖安装" : "安装"
 			}),
 			install.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 				role: "alert",
@@ -324,9 +323,17 @@ function InstallButton({ skill, installed, onInstalled }) {
 		]
 	});
 }
+/** The message to show, and whether trying again can help: only for network and unexpected failures. */
 function describeFailure(error) {
-	if (error instanceof ApiError && error.code === "source-gone") return "Skills.sh 上已找不到这个技能（来源已失效）";
-	return errorMessage(error);
+	const code = error instanceof ApiError ? error.code : void 0;
+	if (code === "source-gone") return {
+		message: "Skills.sh 上已找不到这个技能（来源已失效）",
+		retryable: false
+	};
+	return {
+		message: errorMessage(error),
+		retryable: code === void 0 || code === "network" || code === "internal"
+	};
 }
 // src/client/SearchView.tsx
 const MIN_QUERY_LENGTH = 2;
@@ -397,14 +404,14 @@ function SearchView({ managed, onInstalled }) {
 				style: styles.list,
 				children: result.skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SkillCard, {
 					skill,
-					installed: managed.find((m) => m.source === skill.source && m.skillId === skill.skillId),
+					managed: managed.find((m) => m.source === skill.source && m.skillId === skill.skillId),
 					onInstalled
 				}, `${skill.source}/${skill.skillId}`))
 			})
 		]
 	});
 }
-function SkillCard({ skill, installed, onInstalled }) {
+function SkillCard({ skill, managed, onInstalled }) {
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
 		style: styles.card,
 		children: [
@@ -438,7 +445,7 @@ function SkillCard({ skill, installed, onInstalled }) {
 			}),
 			/* @__PURE__ */ (0, react_jsx_runtime.jsx)(InstallButton, {
 				skill,
-				installed,
+				managed,
 				onInstalled
 			})
 		]

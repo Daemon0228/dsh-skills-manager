@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { BadBodyError, isTrustedLocalRequest, readJsonBody, sendJson } from './http.js'
 import { UnsafePathError } from './path-guard.js'
-import { ConfirmationRequiredError, InvalidRequestError, type SkillsManager } from './skills-manager.js'
+import { ConfirmationRequiredError, InvalidRequestError, SwapFailedError, type SkillsManager } from './skills-manager.js'
 import { NetworkError, SourceGoneError } from './skills-sh.js'
 
 export const API_PREFIX = '/dsh-skills-manager/api'
@@ -51,6 +51,7 @@ function errorResponse(error: unknown): [number, Record<string, unknown>] {
   if (error instanceof SourceGoneError) return [410, { error: message, code: 'source-gone' }]
   if (error instanceof UnsafePathError) return [422, { error: message, code: 'unsafe' }]
   if (error instanceof NetworkError) return [502, { error: message, code: 'network' }]
+  if (error instanceof SwapFailedError) return [500, { error: message, code: 'swap-failed', keptAt: error.keptAt }]
   return [500, { error: message, code: 'internal' }]
 }
 

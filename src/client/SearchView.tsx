@@ -63,7 +63,7 @@ export function SearchView({ managed, onInstalled }: { managed: ManagedSkill[]; 
             <SkillCard
               key={`${skill.source}/${skill.skillId}`}
               skill={skill}
-              installed={managed.find(m => m.source === skill.source && m.skillId === skill.skillId)}
+              managed={managed.find(m => m.source === skill.source && m.skillId === skill.skillId)}
               onInstalled={onInstalled}
             />
           ))}
@@ -73,7 +73,7 @@ export function SearchView({ managed, onInstalled }: { managed: ManagedSkill[]; 
   )
 }
 
-function SkillCard({ skill, installed, onInstalled }: { skill: CatalogSkill; installed: ManagedSkill | undefined; onInstalled: () => void }) {
+function SkillCard({ skill, managed, onInstalled }: { skill: CatalogSkill; managed: ManagedSkill | undefined; onInstalled: () => void }) {
   return (
     <li style={styles.card}>
       <div style={styles.cardHeader}>
@@ -83,7 +83,7 @@ function SkillCard({ skill, installed, onInstalled }: { skill: CatalogSkill; ins
       </div>
       <Description source={skill.source} skillId={skill.skillId} />
       <a style={styles.link} href={skill.pageUrl} target="_blank" rel="noreferrer noopener">在 Skills.sh 查看</a>
-      <InstallButton skill={skill} installed={installed} onInstalled={onInstalled} />
+      <InstallButton skill={skill} managed={managed} onInstalled={onInstalled} />
     </li>
   )
 }

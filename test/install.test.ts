@@ -1,4 +1,5 @@
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { rename as fsRename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +8,7 @@ import { UnsafePathError } from '../src/path-guard.js'
 import {
   ConfirmationRequiredError,
   createSkillsManager,
+  SwapFailedError,
   InvalidRequestError,
   type SkillsManager,
 } from '../src/skills-manager.js'
@@ -90,7 +92,7 @@ describe('install', () => {
     expect(await readdir(sandbox)).toEqual(['skills'])
   })
 
-  it('lists the installed skill as a Managed Skill', async () => {
+  it('lists a freshly installed Catalog Skill as a Managed Skill', async () => {
     const m = manager(serves(files))
     await m.install(findSkills, { confirm: false })
     expect(await m.listManaged()).toEqual([
@@ -126,7 +128,7 @@ describe('install', () => {
     expect(await tree(skillsRoot)).toEqual(['find-skills/SKILL.md', 'find-skills/notes.md'])
   })
 
-  it('replaces the whole folder on a confirmed Overwrite', async () => {
+  it('swaps in the new folder as a whole on a confirmed Overwrite', async () => {
     await writeSkill('find-skills', { 'notes.md': 'mine' })
     await manager(serves(files)).install(findSkills, { confirm: true })
     expect(await tree(skillsRoot)).toEqual(['find-skills/.skills-manager.json', 'find-skills/SKILL.md', 'find-skills/rules/a.md'])
@@ -216,4 +218,81 @@ describe('path safety', () => {
     await manager(serves(files)).install(findSkills, { confirm: false })
     expect(await readdir(skillsRoot)).toEqual(['find-skills'])
   })
+})
+
+describe('swap failures', () => {
+  /** A rename that fails for the calls `failing` picks, and really renames otherwise. */
+  function flakyRename(failing: (from: string, to: string, call: number) => boolean) {
+    let call = 0
+    return async (from: string, to: string) => {
+      call++
+      if (failing(from, to, call)) throw Object.assign(new Error('locked'), { code: 'EIO' })
+      await fsRename(from, to)
+    }
+  }
+
+  function managerWith(rename: (from: string, to: string) => Promise<void>) {
+    return createSkillsManager({
+      skillsRoot,
+      skillsSh: { search: async () => [], describe: async () => null, download: serves(files) },
+      rename,
+    })
+  }
+
+  it('moves the old folder back and cleans up when the new folder cannot be moved in', async () => {
+    await writeSkill('find-skills', { 'notes.md': 'mine' })
+    // Call 1 moves the old folder aside, call 2 (payload → target) fails, call 3 moves it back.
+    const m = managerWith(flakyRename((_from, _to, call) => call === 2))
+    await expect(m.install(findSkills, { confirm: true })).rejects.toThrow('locked')
+    expect(await tree(skillsRoot)).toEqual(['find-skills/SKILL.md', 'find-skills/notes.md'])
+  })
+
+  it('keeps the old folder instead of deleting it when it cannot be moved back either', async () => {
+    await writeSkill('find-skills', { 'notes.md': 'mine' })
+    const m = managerWith(flakyRename((_from, _to, call) => call >= 2))
+    const error = await m.install(findSkills, { confirm: true }).catch(e => e)
+    expect(error).toBeInstanceOf(SwapFailedError)
+    const kept = (await tree(skillsRoot)).filter(p => p.endsWith('/previous/notes.md'))
+    expect(kept).toHaveLength(1)
+    expect(await readFile(join(skillsRoot, kept[0]!), 'utf8')).toBe('mine')
+  })
+
+  it('lets only one of two unconfirmed installs of the same skill through', async () => {
+    const m = manager(serves(files))
+    const results = await Promise.allSettled([
+      m.install(findSkills, { confirm: false }),
+      m.install(findSkills, { confirm: false }),
+    ])
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const rejected = results.find(r => r.status === 'rejected') as PromiseRejectedResult
+    expect(rejected.reason).toBeInstanceOf(ConfirmationRequiredError)
+  })
+})
+
+describe('path safety: escaping the Skills Root', () => {
+  it.each([
+    ['a traversal deep enough to leave the Skills Root', '../../../../escaped.md'],
+    ['a nested traversal deep enough to leave the Skills Root', 'rules/../../../../../escaped.md'],
+  ])('rejects %s, and nothing appears next to the Skills Root', async (_label, path) => {
+    const m = manager(serves([...files, { path, contents: 'pwned' }]))
+    await expect(m.install(findSkills, { confirm: false })).rejects.toBeInstanceOf(UnsafePathError)
+    expect(await tree(sandbox)).toEqual([])
+    expect(await readdir(join(sandbox, '..')).then(entries => entries.includes('escaped.md'))).toBe(false)
+  })
+
+  it('rejects an absolute path pointing into the sandbox, and nothing is written there', async () => {
+    const target = join(sandbox, 'absolute-target.md')
+    const m = manager(serves([...files, { path: target, contents: 'pwned' }]))
+    await expect(m.install(findSkills, { confirm: false })).rejects.toBeInstanceOf(UnsafePathError)
+    await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it.each([['a file that is also a folder', ['rules', 'rules/a.md']], ['a reserved console name', ['CONIN$']]])(
+    'rejects %s before writing anything',
+    async (_label, extra) => {
+      const m = manager(serves([...files.filter(f => !extra.includes(f.path)), ...extra.map(path => ({ path, contents: 'x' }))]))
+      await expect(m.install(findSkills, { confirm: false })).rejects.toBeInstanceOf(UnsafePathError)
+      expect(await tree(sandbox)).toEqual([])
+    },
+  )
 })

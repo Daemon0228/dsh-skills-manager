@@ -1,7 +1,7 @@
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ReactNode } from 'react'
 
-/** DSH's Modal with 取消 / a confirm action; used before every Overwrite, Update and uninstall. */
+/** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
 export function ConfirmDialog(props: {
   title: string
   children: ReactNode
