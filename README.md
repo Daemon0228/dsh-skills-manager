@@ -17,6 +17,21 @@ dsh plugin --profile web add github:Daemon0228/dsh-skills-manager
 
 仓库里提交了构建产物（`lib/`、`client/`），从 GitHub 安装时不需要构建，也不会触发 pnpm 的构建脚本拦截（见 `docs/adr/0003-commit-build-output.md`）。
 
+## 功能
+
+设置 →「技能管理」有两个标签页：
+
+- **搜索**：按关键词搜索 Skills.sh，显示名称、简介、来源、安装量和 Skills.sh 链接。点「安装」后，DSH 立刻能发现这个技能。同名文件夹已存在时，会先弹窗确认是否覆盖。
+- **已安装**：列出本插件安装的技能。可以「检查更新」，显示已是最新、有更新、来源已失效、检查失败，以及「本地已修改」。可以确认后更新或卸载单个技能。
+
+插件不会动手写的技能：覆盖要确认，更新和卸载只对本插件安装的技能可用。
+
+![搜索并安装](docs/screenshots/install-done.png)
+
+![检查更新](docs/screenshots/update-check.png)
+
+![卸载确认](docs/screenshots/uninstall-dialog.png)
+
 ## 技能装在哪里
 
 插件只在 DSH 的用户级技能目录里读写：设置了 `DSH_HOME` 时是 `$DSH_HOME/skills`，否则是 `~/.dsh/skills`。DSH 会监视这个目录，新装的技能会被自动发现。
