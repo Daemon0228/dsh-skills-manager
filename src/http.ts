@@ -32,7 +32,7 @@ function isLoopbackAuthority(authority: string): boolean {
  * - State-changing methods must carry an `Origin` header; browsers always
  *   send one on POST, so its absence means a non-browser or a stripped request.
  */
-export function isSameOrigin(request: IncomingMessage): boolean {
+export function isTrustedLocalRequest(request: IncomingMessage): boolean {
   const host = request.headers.host
   if (host === undefined || !isLoopbackAuthority(host)) return false
 

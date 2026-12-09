@@ -43,14 +43,6 @@ function Section() {
 			gap: 12
 		},
 		children: [
-			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h2", {
-				style: {
-					margin: 0,
-					fontSize: 18,
-					fontWeight: 600
-				},
-				children: "技能管理"
-			}),
 			status.state === "loading" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: "加载中…" }),
 			status.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				role: "alert",

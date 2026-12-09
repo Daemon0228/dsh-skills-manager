@@ -14,7 +14,6 @@ export function Section() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>技能管理</h2>
       {status.state === 'loading' && <div>加载中…</div>}
       {status.state === 'error' && <div role="alert">无法连接插件后端：{status.message}</div>}
       {status.state === 'ok' && (

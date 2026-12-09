@@ -1,3 +1,4 @@
+// Must match API_PREFIX in src/routes.ts; the client bundle cannot import host code.
 const API_PREFIX = '/dsh-skills-manager/api'
 
 export interface Status {

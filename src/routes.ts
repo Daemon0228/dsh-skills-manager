@@ -1,12 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { isSameOrigin, sendJson } from './http.js'
+import { isTrustedLocalRequest, sendJson } from './http.js'
 
 export const API_PREFIX = '/dsh-skills-manager/api'
+
+type Handler = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
 
 export interface Route {
   kind: 'exact' | 'prefix'
   path: string
-  handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
+  handler: Handler
 }
 
 /** Structural subset of DSH's `webServer` service. */
@@ -17,8 +19,6 @@ export interface WebServerService {
 export interface RouteDeps {
   skillsRoot: string
 }
-
-type Handler = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
 
 /**
  * Wrap a handler with the checks every route needs: allowed methods and
@@ -31,8 +31,8 @@ function guarded(methods: string[], handler: Handler): Handler {
       response.end()
       return
     }
-    if (!isSameOrigin(request)) {
-      sendJson(response, 403, { error: 'untrusted origin' })
+    if (!isTrustedLocalRequest(request)) {
+      sendJson(response, 403, { error: 'untrusted request' })
       return
     }
     await handler(request, response)
