@@ -12,7 +12,7 @@ export default defineConfig({
   outDir: 'client',
   tsconfig: 'tsconfig.client.json',
   deps: {
-    neverBundle: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
+    neverBundle: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
   },
   sourcemap: false,
   dts: false,

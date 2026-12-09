@@ -10,7 +10,7 @@ import vm from 'node:vm'
 const bundlePath = fileURLToPath(new URL('../client/client.js', import.meta.url))
 const code = readFileSync(bundlePath, 'utf8')
 
-const ALLOWED = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'])
+const ALLOWED = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'])
 
 let loaded = null
 const sandbox = { window: { __ModuleLoader__: { load: descriptor => (loaded = descriptor) } }, console }
