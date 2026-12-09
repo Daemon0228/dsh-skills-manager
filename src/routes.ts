@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isTrustedLocalRequest, sendJson } from './http.js'
+import { isValidSkillId, isValidSource, NetworkError, type SkillsShClient } from './skills-sh.js'
 
 export const API_PREFIX = '/dsh-skills-manager/api'
 
@@ -18,6 +19,7 @@ export interface WebServerService {
 
 export interface RouteDeps {
   skillsRoot: string
+  skillsSh: SkillsShClient
 }
 
 /**
@@ -35,8 +37,20 @@ function guarded(methods: string[], handler: Handler): Handler {
       sendJson(response, 403, { error: 'untrusted request' })
       return
     }
-    await handler(request, response)
+    try {
+      await handler(request, response)
+    } catch (error) {
+      if (error instanceof NetworkError) {
+        sendJson(response, 502, { error: error.message, code: 'network' })
+        return
+      }
+      sendJson(response, 500, { error: error instanceof Error ? error.message : String(error), code: 'internal' })
+    }
   }
+}
+
+function query(request: IncomingMessage): URLSearchParams {
+  return new URL(request.url ?? '/', 'http://localhost').searchParams
 }
 
 /**
@@ -50,6 +64,28 @@ export function mountRoutes(webServer: WebServerService, deps: RouteDeps): () =>
       path: `${API_PREFIX}/status`,
       handler: guarded(['GET'], (_request, response) => {
         sendJson(response, 200, { ok: true, skillsRoot: deps.skillsRoot })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/search`,
+      handler: guarded(['GET'], async (request, response) => {
+        const skills = await deps.skillsSh.search(query(request).get('q') ?? '')
+        sendJson(response, 200, { skills })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/describe`,
+      handler: guarded(['GET'], async (request, response) => {
+        const params = query(request)
+        const source = params.get('source')
+        const skillId = params.get('skillId')
+        if (!isValidSource(source) || !isValidSkillId(skillId)) {
+          sendJson(response, 400, { error: '无效的来源或技能 ID', code: 'invalid' })
+          return
+        }
+        sendJson(response, 200, { description: await deps.skillsSh.describe(source, skillId) })
       }),
     }),
   ]

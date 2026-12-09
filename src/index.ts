@@ -6,6 +6,7 @@
 
 import { mountRoutes, type WebServerService } from './routes.js'
 import { resolveSkillsRoot } from './skills-root.js'
+import { createSkillsShClient } from './skills-sh.js'
 
 export const name = 'dsh-skills-manager'
 
@@ -19,6 +20,6 @@ export function apply(ctx: PluginContext): void {
   ctx.inject(['webServer'], scoped => {
     // The scoped ctx is a fiber proxy; read the service out before use.
     const webServer = scoped.webServer
-    ctx.effect(() => mountRoutes(webServer, { skillsRoot: resolveSkillsRoot() }), 'dsh-skills-manager: http routes')
+    ctx.effect(() => mountRoutes(webServer, { skillsRoot: resolveSkillsRoot(), skillsSh: createSkillsShClient() }), 'dsh-skills-manager: http routes')
   })
 }

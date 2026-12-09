@@ -4,7 +4,7 @@ import { FakeWebServer } from './helpers/fake-web-server.js'
 
 function setup() {
   const server = new FakeWebServer()
-  mountRoutes(server, { skillsRoot: '/home/alice/.dsh/skills' })
+  mountRoutes(server, { skillsRoot: '/home/alice/.dsh/skills', skillsSh: { search: async () => [], describe: async () => null } })
   return server
 }
 
