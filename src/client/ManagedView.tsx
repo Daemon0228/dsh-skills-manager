@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, checkUpdates, errorMessage, updateSkill, type ManagedSkill, type UpdateCheck } from './api'
+import { ApiError, checkUpdates, errorMessage, uninstallSkill, updateSkill, type ManagedSkill, type UpdateCheck } from './api'
 import { ConfirmDialog } from './ConfirmDialog'
 import { styles } from './styles'
 
@@ -48,6 +48,7 @@ export function ManagedView({ skills, onChanged }: { skills: ManagedSkill[]; onC
             skill={skill}
             check={check.state === 'done' ? check.checks.get(skill.name) : undefined}
             onUpdated={() => markUpdated(skill.name)}
+            onUninstalled={onChanged}
             onRetryCheck={runCheck}
           />
         ))}
@@ -56,18 +57,20 @@ export function ManagedView({ skills, onChanged }: { skills: ManagedSkill[]; onC
   )
 }
 
-type UpdateState =
+type ActionState =
   | { state: 'idle' }
   | { state: 'confirm'; busy: boolean }
   | { state: 'error'; message: string }
 
-function ManagedCard({ skill, check, onUpdated, onRetryCheck }: {
+function ManagedCard({ skill, check, onUpdated, onUninstalled, onRetryCheck }: {
   skill: ManagedSkill
   check: UpdateCheck | undefined
   onUpdated: () => void
+  onUninstalled: () => void
   onRetryCheck: () => void
 }) {
-  const [update, setUpdate] = useState<UpdateState>({ state: 'idle' })
+  const [update, setUpdate] = useState<ActionState>({ state: 'idle' })
+  const [removal, setRemoval] = useState<ActionState>({ state: 'idle' })
 
   async function confirmUpdate() {
     setUpdate({ state: 'confirm', busy: true })
@@ -78,6 +81,19 @@ function ManagedCard({ skill, check, onUpdated, onRetryCheck }: {
     } catch (error) {
       const message = error instanceof ApiError && error.code === 'source-gone' ? 'Skills.sh 上已找不到这个技能，已保留当前版本' : errorMessage(error)
       setUpdate({ state: 'error', message })
+    }
+  }
+
+  async function confirmUninstall() {
+    setRemoval({ state: 'confirm', busy: true })
+    try {
+      await uninstallSkill(skill.name, true)
+      // The card disappears once the list refreshes, so there is no state to reset.
+      onUninstalled()
+    } catch (error) {
+      const message = error instanceof ApiError && error.code === 'not-managed' ? '这个技能已不在技能目录里，或已不是本插件管理的技能' : errorMessage(error)
+      setRemoval({ state: 'error', message })
+      if (error instanceof ApiError && error.code === 'not-managed') onUninstalled()
     }
   }
 
@@ -93,20 +109,34 @@ function ManagedCard({ skill, check, onUpdated, onRetryCheck }: {
         {skill.updatedAt !== skill.installedAt && ` · 更新于 ${formatTime(skill.updatedAt)}`}
       </div>
       <a style={styles.link} href={skill.pageUrl} target="_blank" rel="noreferrer noopener">在 Skills.sh 查看</a>
-      {(check?.status === 'update-available' || check?.status === 'error') && (
-        <div style={styles.actions}>
-          {check.status === 'update-available' && (
-            <button style={styles.button} onClick={() => setUpdate({ state: 'confirm', busy: false })}>更新</button>
-          )}
-          {check.status === 'error' && (
-            <>
-              <span role="alert" style={styles.error}>检查失败：{check.message}</span>
-              <button style={styles.button} onClick={onRetryCheck}>重试</button>
-            </>
-          )}
-        </div>
-      )}
+      <div style={styles.actions}>
+        {check?.status === 'update-available' && (
+          <button style={styles.button} onClick={() => setUpdate({ state: 'confirm', busy: false })}>更新</button>
+        )}
+        <button style={styles.button} onClick={() => setRemoval({ state: 'confirm', busy: false })}>卸载</button>
+        {check?.status === 'error' && (
+          <>
+            <span role="alert" style={styles.error}>检查失败：{check.message}</span>
+            <button style={styles.button} onClick={onRetryCheck}>重试</button>
+          </>
+        )}
+      </div>
       {update.state === 'error' && <div role="alert" style={styles.error}>更新失败：{update.message}</div>}
+      {removal.state === 'error' && <div role="alert" style={styles.error}>卸载失败：{removal.message}</div>}
+      {removal.state === 'confirm' && (
+        <ConfirmDialog
+          title={`卸载「${skill.name}」？`}
+          confirmLabel="卸载"
+          busy={removal.busy}
+          onConfirm={() => void confirmUninstall()}
+          onCancel={() => setRemoval({ state: 'idle' })}
+        >
+          <p>将删除技能文件夹「{skill.name}」及其中的所有文件，DSH 之后不会再发现这个技能。</p>
+          {check?.localModification && (
+            <p style={styles.warning}>这个技能的文件被手动改过，这些改动也会一起删除。</p>
+          )}
+        </ConfirmDialog>
+      )}
       {update.state === 'confirm' && (
         <ConfirmDialog
           title={`更新「${skill.name}」？`}

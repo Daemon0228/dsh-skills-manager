@@ -105,3 +105,7 @@ export async function updateSkill(name: string, confirm: boolean): Promise<Manag
   const { skill } = await post<{ skill: ManagedSkill }>('/update', { name, confirm })
   return skill
 }
+
+export async function uninstallSkill(name: string, confirm: boolean): Promise<void> {
+  await post<{ ok: true }>('/uninstall', { name, confirm })
+}

@@ -79,6 +79,12 @@ async function updateSkill(name, confirm) {
 	});
 	return skill;
 }
+async function uninstallSkill(name, confirm) {
+	await post("/uninstall", {
+		name,
+		confirm
+	});
+}
 // src/client/ConfirmDialog.tsx
 /** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
 function ConfirmDialog(props) {
@@ -282,13 +288,15 @@ function ManagedView({ skills, onChanged }) {
 				skill,
 				check: check.state === "done" ? check.checks.get(skill.name) : void 0,
 				onUpdated: () => markUpdated(skill.name),
+				onUninstalled: onChanged,
 				onRetryCheck: runCheck
 			}, skill.name))
 		})]
 	});
 }
-function ManagedCard({ skill, check, onUpdated, onRetryCheck }) {
+function ManagedCard({ skill, check, onUpdated, onUninstalled, onRetryCheck }) {
 	const [update, setUpdate] = (0, react.useState)({ state: "idle" });
+	const [removal, setRemoval] = (0, react.useState)({ state: "idle" });
 	async function confirmUpdate() {
 		setUpdate({
 			state: "confirm",
@@ -304,6 +312,23 @@ function ManagedCard({ skill, check, onUpdated, onRetryCheck }) {
 				state: "error",
 				message
 			});
+		}
+	}
+	async function confirmUninstall() {
+		setRemoval({
+			state: "confirm",
+			busy: true
+		});
+		try {
+			await uninstallSkill(skill.name, true);
+			onUninstalled();
+		} catch (error) {
+			const message = error instanceof ApiError && error.code === "not-managed" ? "这个技能已不在技能目录里，或已不是本插件管理的技能" : errorMessage(error);
+			setRemoval({
+				state: "error",
+				message
+			});
+			if (error instanceof ApiError && error.code === "not-managed") onUninstalled();
 		}
 	}
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
@@ -338,29 +363,60 @@ function ManagedCard({ skill, check, onUpdated, onRetryCheck }) {
 				rel: "noreferrer noopener",
 				children: "在 Skills.sh 查看"
 			}),
-			(check?.status === "update-available" || check?.status === "error") && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				style: styles.actions,
-				children: [check.status === "update-available" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-					style: styles.button,
-					onClick: () => setUpdate({
-						state: "confirm",
-						busy: false
+				children: [
+					check?.status === "update-available" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+						style: styles.button,
+						onClick: () => setUpdate({
+							state: "confirm",
+							busy: false
+						}),
+						children: "更新"
 					}),
-					children: "更新"
-				}), check.status === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					role: "alert",
-					style: styles.error,
-					children: ["检查失败：", check.message]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-					style: styles.button,
-					onClick: onRetryCheck,
-					children: "重试"
-				})] })]
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+						style: styles.button,
+						onClick: () => setRemoval({
+							state: "confirm",
+							busy: false
+						}),
+						children: "卸载"
+					}),
+					check?.status === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						role: "alert",
+						style: styles.error,
+						children: ["检查失败：", check.message]
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+						style: styles.button,
+						onClick: onRetryCheck,
+						children: "重试"
+					})] })
+				]
 			}),
 			update.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				role: "alert",
 				style: styles.error,
 				children: ["更新失败：", update.message]
+			}),
+			removal.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				role: "alert",
+				style: styles.error,
+				children: ["卸载失败：", removal.message]
+			}),
+			removal.state === "confirm" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ConfirmDialog, {
+				title: `卸载「${skill.name}」？`,
+				confirmLabel: "卸载",
+				busy: removal.busy,
+				onConfirm: () => void confirmUninstall(),
+				onCancel: () => setRemoval({ state: "idle" }),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: [
+					"将删除技能文件夹「",
+					skill.name,
+					"」及其中的所有文件，DSH 之后不会再发现这个技能。"
+				] }), check?.localModification && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					style: styles.warning,
+					children: "这个技能的文件被手动改过，这些改动也会一起删除。"
+				})]
 			}),
 			update.state === "confirm" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ConfirmDialog, {
 				title: `更新「${skill.name}」？`,

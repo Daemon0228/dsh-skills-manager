@@ -84,3 +84,35 @@ describe('POST /update', () => {
     expect(await readFile(join(skillsRoot, 'find-skills', 'SKILL.md'), 'utf8')).toBe('v1')
   })
 })
+
+describe('POST /uninstall', () => {
+  it('answers 409 and deletes nothing without confirm: true', async () => {
+    const { server } = await setup()
+    const res = await server.request('POST', '/dsh-skills-manager/api/uninstall', { headers: json, body: { name: 'find-skills', confirm: 'yes' } })
+    expect(res.status).toBe(409)
+    expect(await readFile(join(skillsRoot, 'find-skills', 'SKILL.md'), 'utf8')).toBe('v1')
+  })
+
+  it('deletes the skill with confirm: true', async () => {
+    const { server } = await setup()
+    const res = await server.request('POST', '/dsh-skills-manager/api/uninstall', { headers: json, body: { name: 'find-skills', confirm: true } })
+    expect(res.status).toBe(200)
+    await expect(readFile(join(skillsRoot, 'find-skills', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('answers 422 unsafe for a name like ..', async () => {
+    const { server } = await setup()
+    const res = await server.request('POST', '/dsh-skills-manager/api/uninstall', { headers: json, body: { name: '..', confirm: true } })
+    expect(res.status).toBe(422)
+  })
+
+  it('rejects a cross-origin request and deletes nothing', async () => {
+    const { server } = await setup()
+    const res = await server.request('POST', '/dsh-skills-manager/api/uninstall', {
+      headers: { ...json, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+      body: { name: 'find-skills', confirm: true },
+    })
+    expect(res.status).toBe(403)
+    expect(await readFile(join(skillsRoot, 'find-skills', 'SKILL.md'), 'utf8')).toBe('v1')
+  })
+})
