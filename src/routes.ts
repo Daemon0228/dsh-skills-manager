@@ -135,6 +135,15 @@ export function mountRoutes(webServer: WebServerService, manager: SkillsManager)
         sendJson(response, 200, { skill })
       }),
     }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/uninstall`,
+      handler: guarded(['POST'], async (request, response) => {
+        const body = await readJsonBody(request)
+        await manager.uninstall(stringField(body, 'name'), { confirm: confirmed(body) })
+        sendJson(response, 200, { ok: true })
+      }),
+    }),
   ]
   return () => disposers.forEach(dispose => dispose())
 }

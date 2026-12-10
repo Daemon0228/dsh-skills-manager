@@ -99,6 +99,12 @@ export interface SkillsManager {
    * @throws {NotManagedError} for an Unmanaged Skill or a missing folder.
    */
   update(name: string, options: { confirm: boolean }): Promise<ManagedSkill>
+  /**
+   * Delete a Managed Skill's whole folder, Install Record included.
+   * @throws {ConfirmationRequiredError} when `confirm` is false.
+   * @throws {NotManagedError} for an Unmanaged Skill, a link, or a missing folder.
+   */
+  uninstall(name: string, options: { confirm: boolean }): Promise<void>
 }
 
 // Staged files sit one level deeper than DSH looks for SKILL.md (`<root>/<dir>/SKILL.md`),
@@ -259,7 +265,7 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
     async update(name, { confirm }) {
       assertSafeFolderName(name)
       return serialized(name, async () => {
-        const record = await readInstallRecord(join(skillsRoot, name))
+        const record = await managedRecord(join(skillsRoot, name))
         if (record === null) throw new NotManagedError(`「${name}」不是本插件安装的技能`)
         if (!confirm) {
           throw new ConfirmationRequiredError(`更新「${name}」需要确认`, { name, source: record.source })
@@ -268,6 +274,27 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
         const updated: InstallRecord = { ...record, contentHash: hash, updatedAt: now().toISOString() }
         await stageAndSwap(name, files, updated)
         return toManagedSkill(name, updated)
+      })
+    },
+
+    async uninstall(name, { confirm }) {
+      assertSafeFolderName(name)
+      const target = join(skillsRoot, name)
+      return serialized(name, async () => {
+        const record = await managedRecord(target)
+        if (record === null) throw new NotManagedError(`「${name}」不是本插件安装的技能`)
+        if (!confirm) {
+          throw new ConfirmationRequiredError(`卸载「${name}」需要确认`, { name, source: record.source })
+        }
+        // Move the folder out of DSH's sight in one rename, then delete it at leisure.
+        const staging = await mkdtemp(join(skillsRoot, STAGING_PREFIX))
+        try {
+          await renameWithRetry(target, join(staging, PREVIOUS))
+        } catch (error) {
+          await removeStaging(staging)
+          throw error
+        }
+        await removeStaging(staging)
       })
     },
 
@@ -306,6 +333,16 @@ export function createSkillsManager(deps: SkillsManagerDeps): SkillsManager {
 function toManagedSkill(name: string, record: InstallRecord): ManagedSkill {
   const { source, skillId, pageUrl, installedAt, updatedAt } = record
   return { name, source, skillId, pageUrl, installedAt, updatedAt }
+}
+
+/**
+ * The Install Record of a Managed Skill's folder, or null when there is none.
+ * A link or junction is never ours to update or delete, even if what it points
+ * at has an Install Record; listManaged skips links for the same reason.
+ */
+async function managedRecord(dir: string): Promise<InstallRecord | null> {
+  const isFolder = await lstat(dir).then(stats => stats.isDirectory(), () => false)
+  return isFolder ? readInstallRecord(dir) : null
 }
 
 /** Content Hash of the files on disk, Install Record excluded; null when they cannot be read. */
