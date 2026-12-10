@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { describeSkill, searchSkills, type CatalogSkill } from './api'
+import { describeSkill, errorMessage, searchSkills, type CatalogSkill, type ManagedSkill } from './api'
+import { InstallButton } from './InstallButton'
 import { styles } from './styles'
 
 const MIN_QUERY_LENGTH = 2
@@ -11,7 +12,7 @@ type SearchState =
   | { state: 'ok'; query: string; skills: CatalogSkill[] }
   | { state: 'error'; message: string }
 
-export function SearchView() {
+export function SearchView({ managed, onInstalled }: { managed: ManagedSkill[]; onInstalled: () => void }) {
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<SearchState>({ state: 'idle' })
   const [retryCount, setRetryCount] = useState(0)
@@ -28,7 +29,7 @@ export function SearchView() {
     const timer = setTimeout(() => {
       searchSkills(q)
         .then(skills => !cancelled && setResult({ state: 'ok', query: q, skills }))
-        .catch((error: unknown) => !cancelled && setResult({ state: 'error', message: error instanceof Error ? error.message : String(error) }))
+        .catch((error: unknown) => !cancelled && setResult({ state: 'error', message: errorMessage(error) }))
     }, DEBOUNCE_MS)
     return () => {
       cancelled = true
@@ -58,14 +59,21 @@ export function SearchView() {
       )}
       {result.state === 'ok' && result.skills.length > 0 && (
         <ul style={styles.list}>
-          {result.skills.map(skill => <SkillCard key={`${skill.source}/${skill.skillId}`} skill={skill} />)}
+          {result.skills.map(skill => (
+            <SkillCard
+              key={`${skill.source}/${skill.skillId}`}
+              skill={skill}
+              managed={managed.find(m => m.source === skill.source && m.skillId === skill.skillId)}
+              onInstalled={onInstalled}
+            />
+          ))}
         </ul>
       )}
     </div>
   )
 }
 
-function SkillCard({ skill }: { skill: CatalogSkill }) {
+function SkillCard({ skill, managed, onInstalled }: { skill: CatalogSkill; managed: ManagedSkill | undefined; onInstalled: () => void }) {
   return (
     <li style={styles.card}>
       <div style={styles.cardHeader}>
@@ -75,6 +83,7 @@ function SkillCard({ skill }: { skill: CatalogSkill }) {
       </div>
       <Description source={skill.source} skillId={skill.skillId} />
       <a style={styles.link} href={skill.pageUrl} target="_blank" rel="noreferrer noopener">在 Skills.sh 查看</a>
+      <InstallButton skill={skill} managed={managed} onInstalled={onInstalled} />
     </li>
   )
 }

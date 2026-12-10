@@ -35,9 +35,11 @@ npm test           # vitest
 本地联调：
 
 ```sh
-dsh plugin --profile web add file:<本仓库的绝对路径>
+dsh plugin --profile web add link:<本仓库的绝对路径>
 dsh web
 ```
+
+要用 `link:`。`file:` 会在安装时复制一份快照，之后新增的文件不会出现。改了后端代码要重启 `dsh web`。
 
 ## 文档
 

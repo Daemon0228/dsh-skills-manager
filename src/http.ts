@@ -49,3 +49,35 @@ export function isTrustedLocalRequest(request: IncomingMessage): boolean {
     return false
   }
 }
+
+/** The request body is missing, too large, not JSON, or not sent as JSON. */
+export class BadBodyError extends Error {
+  override name = 'BadBodyError'
+}
+
+const MAX_BODY_BYTES = 16 * 1024
+
+/**
+ * Read a small JSON object body. Requiring `application/json` also keeps
+ * cross-site HTML forms out: they cannot send that content type without a preflight.
+ */
+export async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const type = request.headers['content-type'] ?? ''
+  if (!/^application\/json\s*(;|$)/i.test(type)) throw new BadBodyError('请求体必须是 JSON')
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of request as AsyncIterable<Buffer | string>) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+    size += buffer.byteLength
+    if (size > MAX_BODY_BYTES) throw new BadBodyError('请求体过大')
+    chunks.push(buffer)
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new BadBodyError('请求体不是合法的 JSON')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new BadBodyError('请求体必须是 JSON 对象')
+  return parsed as Record<string, unknown>
+}

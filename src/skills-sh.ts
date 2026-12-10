@@ -21,10 +21,26 @@ export class NetworkError extends Error {
   override name = 'NetworkError'
 }
 
+/** Skills.sh no longer serves this Catalog Skill (download answered 404). */
+export class SourceGoneError extends Error {
+  override name = 'SourceGoneError'
+}
+
+/** One file of a skill as Skills.sh serves it; `path` is relative and `/`-separated. */
+export interface SkillFile {
+  path: string
+  contents: string
+}
+
 export interface SkillsShClient {
   search(query: string): Promise<CatalogSkill[]>
   /** The skill's description, or null when Skills.sh has none for it. */
   describe(source: string, skillId: string): Promise<string | null>
+  /**
+   * The skill's files. Paths are returned as served; callers must check them.
+   * @throws {SourceGoneError} when Skills.sh answers 404.
+   */
+  download(source: string, skillId: string): Promise<{ files: SkillFile[] }>
 }
 
 export interface SkillsShClientOptions {
@@ -98,7 +114,22 @@ export function createSkillsShClient(options: SkillsShClientOptions = {}): Skill
       }
       return description
     },
+
+    async download(source, skillId) {
+      const response = await get(`${SKILLS_SH_ORIGIN}/api/download/${source}/${encodeURIComponent(skillId)}`)
+      if (response.status === 404) throw new SourceGoneError(`Skills.sh 上已找不到 ${source}/${skillId}`)
+      if (!response.ok) throw new NetworkError(`Skills.sh 下载失败（HTTP ${response.status}）`)
+      const body = (await response.json().catch(() => null)) as { files?: unknown } | null
+      const files = body?.files
+      if (!Array.isArray(files) || !files.every(isSkillFile)) throw new NetworkError('Skills.sh 返回了无法识别的技能文件')
+      return { files: files.map(({ path, contents }) => ({ path, contents })) }
+    },
   }
+}
+
+function isSkillFile(value: unknown): value is SkillFile {
+  const file = value as Partial<SkillFile> | null
+  return typeof file?.path === 'string' && typeof file.contents === 'string'
 }
 
 /** The content of `<meta name="description">`, whatever the attribute order or quoting. */

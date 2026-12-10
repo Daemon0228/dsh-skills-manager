@@ -13,7 +13,7 @@ const findSkills: CatalogSkill = {
 function manager(client: Partial<SkillsShClient>) {
   return createSkillsManager({
     skillsRoot: '/home/alice/.dsh/skills',
-    skillsSh: { search: async () => [], describe: async () => null, ...client },
+    skillsSh: { search: async () => [], describe: async () => null, download: async () => ({ files: [] }), ...client },
   })
 }
 

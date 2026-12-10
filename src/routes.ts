@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { isTrustedLocalRequest, sendJson } from './http.js'
-import { InvalidRequestError, type SkillsManager } from './skills-manager.js'
-import { NetworkError } from './skills-sh.js'
+import { BadBodyError, isTrustedLocalRequest, readJsonBody, sendJson } from './http.js'
+import { UnsafePathError } from './path-guard.js'
+import { ConfirmationRequiredError, InvalidRequestError, SwapFailedError, type SkillsManager } from './skills-manager.js'
+import { NetworkError, SourceGoneError } from './skills-sh.js'
 
 export const API_PREFIX = '/dsh-skills-manager/api'
 
@@ -36,17 +37,32 @@ function guarded(methods: string[], handler: Handler): Handler {
     try {
       await handler(request, response)
     } catch (error) {
-      if (error instanceof InvalidRequestError) {
-        sendJson(response, 400, { error: error.message, code: 'invalid' })
-        return
-      }
-      if (error instanceof NetworkError) {
-        sendJson(response, 502, { error: error.message, code: 'network' })
-        return
-      }
-      sendJson(response, 500, { error: error instanceof Error ? error.message : String(error), code: 'internal' })
+      const [status, payload] = errorResponse(error)
+      sendJson(response, status, payload)
     }
   }
+}
+
+/** Map a SkillsManager error to a status and a `code` the UI switches on. */
+function errorResponse(error: unknown): [number, Record<string, unknown>] {
+  const message = error instanceof Error ? error.message : String(error)
+  if (error instanceof InvalidRequestError || error instanceof BadBodyError) return [400, { error: message, code: 'invalid' }]
+  if (error instanceof ConfirmationRequiredError) return [409, { error: message, code: 'confirm', existing: error.existing }]
+  if (error instanceof SourceGoneError) return [410, { error: message, code: 'source-gone' }]
+  if (error instanceof UnsafePathError) return [422, { error: message, code: 'unsafe' }]
+  if (error instanceof NetworkError) return [502, { error: message, code: 'network' }]
+  if (error instanceof SwapFailedError) return [500, { error: message, code: 'swap-failed', keptAt: error.keptAt }]
+  return [500, { error: message, code: 'internal' }]
+}
+
+/** Only the literal `true` confirms; `"true"`, `1` and absence do not (ADR 0004). */
+function confirmed(body: Record<string, unknown>): boolean {
+  return body.confirm === true
+}
+
+function stringField(body: Record<string, unknown>, field: string): string {
+  const value = body[field]
+  return typeof value === 'string' ? value : ''
 }
 
 function query(request: IncomingMessage): URLSearchParams {
@@ -81,6 +97,25 @@ export function mountRoutes(webServer: WebServerService, manager: SkillsManager)
         const params = query(request)
         const description = await manager.describe(params.get('source') ?? '', params.get('skillId') ?? '')
         sendJson(response, 200, { description })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/managed`,
+      handler: guarded(['GET'], async (_request, response) => {
+        sendJson(response, 200, { skills: await manager.listManaged() })
+      }),
+    }),
+    webServer.register({
+      kind: 'exact',
+      path: `${API_PREFIX}/install`,
+      handler: guarded(['POST'], async (request, response) => {
+        const body = await readJsonBody(request)
+        const skill = await manager.install(
+          { source: stringField(body, 'source'), skillId: stringField(body, 'skillId') },
+          { confirm: confirmed(body) },
+        )
+        sendJson(response, 200, { skill })
       }),
     }),
   ]

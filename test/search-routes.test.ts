@@ -19,6 +19,7 @@ function setup(client: Partial<SkillsShClient>) {
   const skillsSh: SkillsShClient = {
     search: async () => [],
     describe: async () => null,
+    download: async () => ({ files: [] }),
     ...client,
   }
   mountRoutes(server, createSkillsManager({ skillsRoot: '/home/alice/.dsh/skills', skillsSh }))

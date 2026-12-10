@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createSkillsShClient, NetworkError } from '../src/skills-sh.js'
+import { createSkillsShClient, NetworkError, SourceGoneError } from '../src/skills-sh.js'
 
 /** A fetch stand-in that answers by URL and records what was asked. */
 function fakeFetch(routes: Record<string, () => Response | Promise<Response>>) {
@@ -83,6 +83,38 @@ describe('Skills.sh client: search', () => {
   it('throws a NetworkError on a server error', async () => {
     const { fetchImpl } = fakeFetch({ 'https://www.skills.sh/api/search': () => json({ error: 'boom' }, 500) })
     await expect(createSkillsShClient({ fetchImpl }).search('react')).rejects.toBeInstanceOf(NetworkError)
+  })
+})
+
+describe('Skills.sh client: download', () => {
+  const url = 'https://www.skills.sh/api/download/vercel-labs/skills/find-skills'
+
+  it('returns the files Skills.sh serves', async () => {
+    const { fetchImpl, calls } = fakeFetch({
+      [url]: () => json({ files: [{ path: 'SKILL.md', contents: '# hi', extra: 1 }], hash: 'abc' }),
+    })
+    const result = await createSkillsShClient({ fetchImpl }).download('vercel-labs/skills', 'find-skills')
+    expect(calls).toEqual([url])
+    expect(result).toEqual({ files: [{ path: 'SKILL.md', contents: '# hi' }] })
+  })
+
+  it('maps 404 to Source Gone', async () => {
+    const { fetchImpl } = fakeFetch({ [url]: () => json({ error: 'not_found' }, 404) })
+    await expect(createSkillsShClient({ fetchImpl }).download('vercel-labs/skills', 'find-skills')).rejects.toBeInstanceOf(SourceGoneError)
+  })
+
+  it.each([
+    ['an HTTP 500', () => json({}, 500)],
+    ['a body without files', () => json({ hash: 'x' })],
+    ['a file without contents', () => json({ files: [{ path: 'SKILL.md' }] })],
+  ])('maps %s to a NetworkError', async (_label, respond) => {
+    const { fetchImpl } = fakeFetch({ [url]: respond })
+    await expect(createSkillsShClient({ fetchImpl }).download('vercel-labs/skills', 'find-skills')).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('maps a connection failure to a NetworkError', async () => {
+    const { fetchImpl } = fakeFetch({})
+    await expect(createSkillsShClient({ fetchImpl }).download('a/b', 'c')).rejects.toBeInstanceOf(NetworkError)
   })
 })
 

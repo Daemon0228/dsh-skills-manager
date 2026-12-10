@@ -15,22 +15,53 @@ export interface CatalogSkill {
   pageUrl: string
 }
 
+/** Mirrors ManagedSkill in src/skills-manager.ts. */
+export interface ManagedSkill {
+  name: string
+  source: string
+  skillId: string
+  pageUrl: string
+  installedAt: string
+  updatedAt: string
+}
+
+/** Mirrors ExistingSkill in src/skills-manager.ts: a folder in the way, with null Source for a hand-written skill. */
+export interface ExistingSkill {
+  name: string
+  source: string | null
+}
+
+/** `code` mirrors errorResponse() in src/routes.ts. */
+export type ErrorCode = 'invalid' | 'confirm' | 'source-gone' | 'unsafe' | 'network' | 'swap-failed' | 'internal'
+
 export class ApiError extends Error {
-  constructor(message: string, readonly code: string | undefined) {
+  constructor(
+    message: string,
+    readonly code: ErrorCode | undefined,
+    readonly existing?: ExistingSkill,
+  ) {
     super(message)
   }
 }
 
-async function request<T>(path: string): Promise<T> {
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${API_PREFIX}${path}`, { credentials: 'same-origin' })
+    response = await fetch(`${API_PREFIX}${path}`, { credentials: 'same-origin', ...init })
   } catch {
     throw new ApiError('无法连接插件后端', 'network')
   }
-  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string }
-  if (!response.ok) throw new ApiError(body.error ?? `HTTP ${response.status}`, body.code)
+  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: ErrorCode; existing?: ExistingSkill }
+  if (!response.ok) throw new ApiError(body.error ?? `HTTP ${response.status}`, body.code, body.existing)
   return body as T
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 }
 
 export function getStatus(): Promise<Status> {
@@ -47,4 +78,14 @@ export async function describeSkill(source: string, skillId: string): Promise<st
     `/describe?${new URLSearchParams({ source, skillId })}`,
   )
   return description
+}
+
+export async function listManaged(): Promise<ManagedSkill[]> {
+  const { skills } = await request<{ skills: ManagedSkill[] }>('/managed')
+  return skills
+}
+
+export async function installSkill(source: string, skillId: string, confirm: boolean): Promise<ManagedSkill> {
+  const { skill } = await post<{ skill: ManagedSkill }>('/install', { source, skillId, confirm })
+  return skill
 }

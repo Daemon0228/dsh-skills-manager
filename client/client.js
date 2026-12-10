@@ -6,25 +6,41 @@ var exports = module.exports;
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 let react = require("react");
 let react_jsx_runtime = require("react/jsx-runtime");
+let _deepseek_ai_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 // src/client/api.ts
 const API_PREFIX = "/dsh-skills-manager/api";
 var ApiError = class extends Error {
 	code;
-	constructor(message, code) {
+	existing;
+	constructor(message, code, existing) {
 		super(message);
 		this.code = code;
+		this.existing = existing;
 	}
 };
-async function request(path) {
+function errorMessage(error) {
+	return error instanceof Error ? error.message : String(error);
+}
+async function request(path, init = {}) {
 	let response;
 	try {
-		response = await fetch(`${API_PREFIX}${path}`, { credentials: "same-origin" });
+		response = await fetch(`${API_PREFIX}${path}`, {
+			credentials: "same-origin",
+			...init
+		});
 	} catch {
 		throw new ApiError("无法连接插件后端", "network");
 	}
 	const body = await response.json().catch(() => ({}));
-	if (!response.ok) throw new ApiError(body.error ?? `HTTP ${response.status}`, body.code);
+	if (!response.ok) throw new ApiError(body.error ?? `HTTP ${response.status}`, body.code, body.existing);
 	return body;
+}
+function post(path, body) {
+	return request(path, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(body)
+	});
 }
 function getStatus() {
 	return request("/status");
@@ -40,8 +56,30 @@ async function describeSkill(source, skillId) {
 	})}`);
 	return description;
 }
+async function listManaged() {
+	const { skills } = await request("/managed");
+	return skills;
+}
+async function installSkill(source, skillId, confirm) {
+	const { skill } = await post("/install", {
+		source,
+		skillId,
+		confirm
+	});
+	return skill;
+}
 // src/client/styles.ts
 const border = "1px solid rgba(128,128,128,0.3)";
+const tab = {
+	padding: "4px 12px",
+	fontSize: 13,
+	border: "none",
+	borderBottom: "2px solid transparent",
+	background: "transparent",
+	color: "inherit",
+	cursor: "pointer",
+	opacity: .7
+};
 const styles = {
 	column: {
 		display: "flex",
@@ -108,6 +146,32 @@ const styles = {
 		color: "inherit",
 		opacity: .8
 	},
+	tabs: {
+		display: "flex",
+		gap: 4,
+		borderBottom: border
+	},
+	tab,
+	tabActive: {
+		...tab,
+		borderBottomColor: "currentColor",
+		opacity: 1,
+		fontWeight: 600
+	},
+	actions: {
+		display: "flex",
+		alignItems: "center",
+		gap: 8,
+		flexWrap: "wrap",
+		marginTop: 4
+	},
+	badge: {
+		fontSize: 12,
+		padding: "1px 6px",
+		borderRadius: 4,
+		border,
+		opacity: .8
+	},
 	button: {
 		padding: "3px 10px",
 		fontSize: 12,
@@ -118,10 +182,163 @@ const styles = {
 		cursor: "pointer"
 	}
 };
+// src/client/ManagedView.tsx
+/** The 已安装 view: every Managed Skill with its Source, install time and Skills.sh page. */
+function ManagedView({ skills }) {
+	if (skills.length === 0) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		style: styles.muted,
+		children: "还没有通过本插件安装的技能。在「搜索」里找到技能后点「安装」。"
+	});
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+		style: styles.list,
+		children: skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+			style: styles.card,
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					style: styles.cardHeader,
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						style: styles.name,
+						children: skill.name
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						style: styles.meta,
+						children: skill.source
+					})]
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					style: styles.meta,
+					children: ["安装于 ", formatTime(skill.installedAt)]
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+					style: styles.link,
+					href: skill.pageUrl,
+					target: "_blank",
+					rel: "noreferrer noopener",
+					children: "在 Skills.sh 查看"
+				})
+			]
+		}, skill.name))
+	});
+}
+function formatTime(iso) {
+	const date = new Date(iso);
+	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("zh-CN", { hour12: false });
+}
+// src/client/ConfirmDialog.tsx
+/** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
+function ConfirmDialog(props) {
+	const { title, children, confirmLabel, busy, onConfirm, onCancel } = props;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
+		open: true,
+		tone: "warning",
+		title,
+		closeLabel: "取消",
+		onClose: () => !busy && onCancel(),
+		footer: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			disabled: busy,
+			onClick: onCancel,
+			children: "取消"
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "primary",
+			disabled: busy,
+			onClick: onConfirm,
+			children: busy ? "处理中…" : confirmLabel
+		})] }),
+		children
+	});
+}
+// src/client/InstallButton.tsx
+/**
+* Install one Catalog Skill. The first request never confirms; if the server
+* answers that the folder exists, the dialog names what is there and only
+* then retries with `confirm: true` (ADR 0004).
+*/
+function InstallButton({ skill, managed, onInstalled }) {
+	const [install, setInstall] = (0, react.useState)({ state: "idle" });
+	async function run(confirm) {
+		setInstall(confirm && install.state === "confirm" ? {
+			...install,
+			busy: true
+		} : { state: "installing" });
+		try {
+			onInstalled(await installSkill(skill.source, skill.skillId, confirm));
+			setInstall({ state: "idle" });
+		} catch (error) {
+			if (error instanceof ApiError && error.code === "confirm" && error.existing) {
+				setInstall({
+					state: "confirm",
+					existing: error.existing,
+					busy: false
+				});
+				return;
+			}
+			setInstall({
+				state: "error",
+				...describeFailure(error)
+			});
+		}
+	}
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		style: styles.actions,
+		children: [
+			managed && install.state !== "installing" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				style: styles.badge,
+				children: "已安装"
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+				style: styles.button,
+				disabled: install.state === "installing",
+				onClick: () => void run(false),
+				children: install.state === "installing" ? "安装中…" : managed ? "覆盖安装" : "安装"
+			}),
+			install.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				role: "alert",
+				style: styles.error,
+				children: [
+					"安装失败：",
+					install.message,
+					install.retryable && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+						style: styles.button,
+						onClick: () => void run(false),
+						children: "重试"
+					})
+				]
+			}),
+			install.state === "confirm" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ConfirmDialog, {
+				title: `覆盖「${install.existing.name}」？`,
+				confirmLabel: "覆盖",
+				busy: install.busy,
+				onConfirm: () => void run(true),
+				onCancel: () => setInstall({ state: "idle" }),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: [
+						"技能目录里已有同名文件夹「",
+						install.existing.name,
+						"」，覆盖后其中所有文件都会被替换。"
+					] }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: ["现有：", install.existing.source ? `${install.existing.source}（插件安装）` : "手写的技能（不是本插件安装的）"] }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: ["新的：", skill.source] })
+				]
+			})
+		]
+	});
+}
+/** The message to show, and whether trying again can help: only for network and unexpected failures. */
+function describeFailure(error) {
+	const code = error instanceof ApiError ? error.code : void 0;
+	if (code === "source-gone") return {
+		message: "Skills.sh 上已找不到这个技能（来源已失效）",
+		retryable: false
+	};
+	return {
+		message: errorMessage(error),
+		retryable: code === void 0 || code === "network" || code === "internal"
+	};
+}
 // src/client/SearchView.tsx
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 300;
-function SearchView() {
+function SearchView({ managed, onInstalled }) {
 	const [query, setQuery] = (0, react.useState)("");
 	const [result, setResult] = (0, react.useState)({ state: "idle" });
 	const [retryCount, setRetryCount] = (0, react.useState)(0);
@@ -140,7 +357,7 @@ function SearchView() {
 				skills
 			})).catch((error) => !cancelled && setResult({
 				state: "error",
-				message: error instanceof Error ? error.message : String(error)
+				message: errorMessage(error)
 			}));
 		}, DEBOUNCE_MS);
 		return () => {
@@ -185,12 +402,16 @@ function SearchView() {
 			}),
 			result.state === "ok" && result.skills.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 				style: styles.list,
-				children: result.skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SkillCard, { skill }, `${skill.source}/${skill.skillId}`))
+				children: result.skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SkillCard, {
+					skill,
+					managed: managed.find((m) => m.source === skill.source && m.skillId === skill.skillId),
+					onInstalled
+				}, `${skill.source}/${skill.skillId}`))
 			})
 		]
 	});
 }
-function SkillCard({ skill }) {
+function SkillCard({ skill, managed, onInstalled }) {
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
 		style: styles.card,
 		children: [
@@ -221,6 +442,11 @@ function SkillCard({ skill }) {
 				target: "_blank",
 				rel: "noreferrer noopener",
 				children: "在 Skills.sh 查看"
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)(InstallButton, {
+				skill,
+				managed,
+				onInstalled
 			})
 		]
 	});
@@ -250,15 +476,28 @@ function Description({ source, skillId }) {
 // src/client/Section.tsx
 function Section() {
 	const [status, setStatus] = (0, react.useState)({ state: "loading" });
+	const [managed, setManaged] = (0, react.useState)({ state: "loading" });
+	const [tab, setTab] = (0, react.useState)("search");
+	const refreshManaged = (0, react.useCallback)(() => {
+		listManaged().then((value) => setManaged({
+			state: "ok",
+			value
+		})).catch((error) => setManaged({
+			state: "error",
+			message: errorMessage(error)
+		}));
+	}, []);
 	(0, react.useEffect)(() => {
 		getStatus().then((value) => setStatus({
 			state: "ok",
 			value
 		})).catch((error) => setStatus({
 			state: "error",
-			message: error instanceof Error ? error.message : String(error)
+			message: errorMessage(error)
 		}));
-	}, []);
+		refreshManaged();
+	}, [refreshManaged]);
+	const managedSkills = managed.state === "ok" ? managed.value : [];
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 		style: styles.column,
 		children: [
@@ -275,8 +514,59 @@ function Section() {
 				style: styles.muted,
 				children: ["技能目录：", /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", { children: status.value.skillsRoot })]
 			}),
-			/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SearchView, {})
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				role: "tablist",
+				style: styles.tabs,
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TabButton, {
+					active: tab === "search",
+					onClick: () => setTab("search"),
+					children: "搜索"
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(TabButton, {
+					active: tab === "managed",
+					onClick: () => setTab("managed"),
+					children: ["已安装", managed.state === "ok" ? `（${managedSkills.length}）` : ""]
+				})]
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				hidden: tab !== "search",
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SearchView, {
+					managed: managedSkills,
+					onInstalled: refreshManaged
+				})
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				hidden: tab !== "managed",
+				children: [
+					managed.state === "loading" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						style: styles.muted,
+						children: "加载中…"
+					}),
+					managed.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						role: "alert",
+						style: styles.error,
+						children: [
+							"无法读取已安装的技能：",
+							managed.message,
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+								style: styles.button,
+								onClick: refreshManaged,
+								children: "重试"
+							})
+						]
+					}),
+					managed.state === "ok" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ManagedView, { skills: managed.value })
+				]
+			})
 		]
+	});
+}
+function TabButton({ active, onClick, children }) {
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+		role: "tab",
+		"aria-selected": active,
+		style: active ? styles.tabActive : styles.tab,
+		onClick,
+		children
 	});
 }
 // src/client/index.ts
