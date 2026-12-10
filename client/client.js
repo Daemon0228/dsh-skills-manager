@@ -5,8 +5,8 @@ var module = { exports: {} };
 var exports = module.exports;
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 let react = require("react");
-let react_jsx_runtime = require("react/jsx-runtime");
 let _deepseek_ai_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
+let react_jsx_runtime = require("react/jsx-runtime");
 // src/client/api.ts
 const API_PREFIX = "/dsh-skills-manager/api";
 var ApiError = class extends Error {
@@ -67,6 +67,41 @@ async function installSkill(source, skillId, confirm) {
 		confirm
 	});
 	return skill;
+}
+async function checkUpdates() {
+	const { checks } = await request("/check-updates");
+	return checks;
+}
+async function updateSkill(name, confirm) {
+	const { skill } = await post("/update", {
+		name,
+		confirm
+	});
+	return skill;
+}
+// src/client/ConfirmDialog.tsx
+/** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
+function ConfirmDialog(props) {
+	const { title, children, confirmLabel, busy, onConfirm, onCancel } = props;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
+		open: true,
+		tone: "warning",
+		title,
+		closeLabel: "取消",
+		onClose: () => !busy && onCancel(),
+		footer: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			disabled: busy,
+			onClick: onCancel,
+			children: "取消"
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "primary",
+			disabled: busy,
+			onClick: onConfirm,
+			children: busy ? "处理中…" : confirmLabel
+		})] }),
+		children
+	});
 }
 // src/client/styles.ts
 const border = "1px solid rgba(128,128,128,0.3)";
@@ -172,6 +207,17 @@ const styles = {
 		border,
 		opacity: .8
 	},
+	badgeAttention: {
+		fontSize: 12,
+		padding: "1px 6px",
+		borderRadius: 4,
+		border: "1px solid #d48806",
+		color: "#d48806"
+	},
+	warning: {
+		color: "#d4380d",
+		fontWeight: 600
+	},
 	button: {
 		padding: "3px 10px",
 		fontSize: 12,
@@ -183,69 +229,175 @@ const styles = {
 	}
 };
 // src/client/ManagedView.tsx
-/** The 已安装 view: every Managed Skill with its Source, install time and Skills.sh page. */
-function ManagedView({ skills }) {
+/** The 已安装 view: every Managed Skill with its Source, install time and Skills.sh page, plus update checks. */
+function ManagedView({ skills, onChanged }) {
+	const [check, setCheck] = (0, react.useState)({ state: "idle" });
+	function runCheck() {
+		setCheck({ state: "checking" });
+		checkUpdates().then((checks) => setCheck({
+			state: "done",
+			checks: new Map(checks.map((c) => [c.name, c]))
+		})).catch((error) => setCheck({
+			state: "error",
+			message: errorMessage(error)
+		}));
+	}
+	/** After an update the skill is up to date with no Local Modification, so record that without a new check. */
+	function markUpdated(name) {
+		if (check.state === "done") {
+			const checks = new Map(check.checks);
+			checks.set(name, {
+				name,
+				status: "up-to-date",
+				localModification: false
+			});
+			setCheck({
+				state: "done",
+				checks
+			});
+		}
+		onChanged();
+	}
 	if (skills.length === 0) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 		style: styles.muted,
 		children: "还没有通过本插件安装的技能。在「搜索」里找到技能后点「安装」。"
 	});
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
-		style: styles.list,
-		children: skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-			style: styles.card,
-			children: [
-				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					style: styles.cardHeader,
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		style: styles.column,
+		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			style: styles.actions,
+			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+				style: styles.button,
+				disabled: check.state === "checking",
+				onClick: runCheck,
+				children: check.state === "checking" ? "正在检查…" : "检查更新"
+			}), check.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				role: "alert",
+				style: styles.error,
+				children: ["检查更新失败：", check.message]
+			})]
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+			style: styles.list,
+			children: skills.map((skill) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ManagedCard, {
+				skill,
+				check: check.state === "done" ? check.checks.get(skill.name) : void 0,
+				onUpdated: () => markUpdated(skill.name),
+				onRetryCheck: runCheck
+			}, skill.name))
+		})]
+	});
+}
+function ManagedCard({ skill, check, onUpdated, onRetryCheck }) {
+	const [update, setUpdate] = (0, react.useState)({ state: "idle" });
+	async function confirmUpdate() {
+		setUpdate({
+			state: "confirm",
+			busy: true
+		});
+		try {
+			await updateSkill(skill.name, true);
+			setUpdate({ state: "idle" });
+			onUpdated();
+		} catch (error) {
+			const message = error instanceof ApiError && error.code === "source-gone" ? "Skills.sh 上已找不到这个技能，已保留当前版本" : errorMessage(error);
+			setUpdate({
+				state: "error",
+				message
+			});
+		}
+	}
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+		style: styles.card,
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				style: styles.cardHeader,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						style: styles.name,
 						children: skill.name
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						style: styles.meta,
 						children: skill.source
-					})]
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					style: styles.meta,
-					children: ["安装于 ", formatTime(skill.installedAt)]
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
-					style: styles.link,
-					href: skill.pageUrl,
-					target: "_blank",
-					rel: "noreferrer noopener",
-					children: "在 Skills.sh 查看"
-				})
-			]
-		}, skill.name))
+					}),
+					check && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(CheckBadge, { check })
+				]
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				style: styles.meta,
+				children: [
+					"安装于 ",
+					formatTime(skill.installedAt),
+					skill.updatedAt !== skill.installedAt && ` · 更新于 ${formatTime(skill.updatedAt)}`
+				]
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+				style: styles.link,
+				href: skill.pageUrl,
+				target: "_blank",
+				rel: "noreferrer noopener",
+				children: "在 Skills.sh 查看"
+			}),
+			(check?.status === "update-available" || check?.status === "error") && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				style: styles.actions,
+				children: [check.status === "update-available" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					style: styles.button,
+					onClick: () => setUpdate({
+						state: "confirm",
+						busy: false
+					}),
+					children: "更新"
+				}), check.status === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					role: "alert",
+					style: styles.error,
+					children: ["检查失败：", check.message]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					style: styles.button,
+					onClick: onRetryCheck,
+					children: "重试"
+				})] })]
+			}),
+			update.state === "error" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				role: "alert",
+				style: styles.error,
+				children: ["更新失败：", update.message]
+			}),
+			update.state === "confirm" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(ConfirmDialog, {
+				title: `更新「${skill.name}」？`,
+				confirmLabel: "更新",
+				busy: update.busy,
+				onConfirm: () => void confirmUpdate(),
+				onCancel: () => setUpdate({ state: "idle" }),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", { children: [
+					"将从 Skills.sh 下载 ",
+					skill.source,
+					" 的最新版本，替换这个技能文件夹里的所有文件。"
+				] }), check?.localModification && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					style: styles.warning,
+					children: "这个技能的文件被手动改过，更新后这些改动会丢失。"
+				})]
+			})
+		]
 	});
+}
+function CheckBadge({ check }) {
+	const label = {
+		"up-to-date": "已是最新",
+		"update-available": "有更新",
+		"source-gone": "来源已失效",
+		error: "检查失败"
+	}[check.status];
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+		style: check.status === "up-to-date" ? styles.badge : styles.badgeAttention,
+		children: label
+	}), check.localModification && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+		style: styles.badgeAttention,
+		children: "本地已修改"
+	})] });
 }
 function formatTime(iso) {
 	const date = new Date(iso);
 	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("zh-CN", { hour12: false });
-}
-// src/client/ConfirmDialog.tsx
-/** DSH's Modal with 取消 and a confirm action, shown before a destructive action (ADR 0004). */
-function ConfirmDialog(props) {
-	const { title, children, confirmLabel, busy, onConfirm, onCancel } = props;
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
-		open: true,
-		tone: "warning",
-		title,
-		closeLabel: "取消",
-		onClose: () => !busy && onCancel(),
-		footer: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-			variant: "outline",
-			disabled: busy,
-			onClick: onCancel,
-			children: "取消"
-		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-			variant: "primary",
-			disabled: busy,
-			onClick: onConfirm,
-			children: busy ? "处理中…" : confirmLabel
-		})] }),
-		children
-	});
 }
 // src/client/InstallButton.tsx
 /**
@@ -554,7 +706,10 @@ function Section() {
 							})
 						]
 					}),
-					managed.state === "ok" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ManagedView, { skills: managed.value })
+					managed.state === "ok" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ManagedView, {
+						skills: managed.value,
+						onChanged: refreshManaged
+					})
 				]
 			})
 		]

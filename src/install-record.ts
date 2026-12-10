@@ -3,7 +3,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const INSTALL_RECORD = '.skills-manager.json'
@@ -39,6 +39,27 @@ export async function readInstallRecord(skillDir: string): Promise<InstallRecord
 
 export function serializeInstallRecord(record: InstallRecord): string {
   return `${JSON.stringify(record, null, 2)}\n`
+}
+
+/**
+ * Read every file of a skill folder for hashing, Install Record excluded.
+ * Paths are `/`-separated and relative, as Skills.sh serves them. Anything
+ * that is not a plain file or folder (a link) makes the read fail, so it
+ * shows up as a Local Modification instead of being followed.
+ */
+export async function readSkillFiles(skillDir: string): Promise<Array<{ path: string; bytes: Uint8Array }>> {
+  const files: Array<{ path: string; bytes: Uint8Array }> = []
+  async function walk(dir: string, prefix: string): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (path === INSTALL_RECORD) continue
+      if (entry.isDirectory()) await walk(join(dir, entry.name), path)
+      else if (entry.isFile()) files.push({ path, bytes: await readFile(join(dir, entry.name)) })
+      else throw new Error(`不是普通文件：${path}`)
+    }
+  }
+  await walk(skillDir, '')
+  return files
 }
 
 /**

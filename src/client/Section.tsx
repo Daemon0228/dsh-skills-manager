@@ -54,7 +54,7 @@ export function Section() {
             <button style={styles.button} onClick={refreshManaged}>重试</button>
           </div>
         )}
-        {managed.state === 'ok' && <ManagedView skills={managed.value} />}
+        {managed.state === 'ok' && <ManagedView skills={managed.value} onChanged={refreshManaged} />}
       </div>
     </div>
   )
