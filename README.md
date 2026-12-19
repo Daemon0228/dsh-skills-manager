@@ -1,5 +1,7 @@
 # dsh-skills-manager
 
+[![CI](https://github.com/Daemon0228/dsh-skills-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Daemon0228/dsh-skills-manager/actions/workflows/ci.yml)
+
 在 DeepSeek Harness (DSH) 的 WebUI 设置页里搜索、安装、更新和卸载 [Skills.sh](https://www.skills.sh/) 技能的插件。
 
 ## 安装
