@@ -1,6 +1,6 @@
 {
   "name": "dsh-skills-manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH plugin: search, install, update and uninstall Skills.sh skills from the DSH WebUI settings. · 在 DSH 设置页管理 Skills.sh 技能。",
   "type": "module",
   "main": "lib/index.js",
@@ -45,7 +45,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.2-rc.3 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.3 <0.4.0-0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && tsdown && node scripts/wrap-client.mjs && node scripts/check-client.mjs",

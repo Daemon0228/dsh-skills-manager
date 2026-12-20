@@ -14,7 +14,8 @@ dsh plugin --profile web add github:Daemon0228/dsh-skills-manager
 
 **前置条件**
 
-- DSH `>=0.2.2-rc.3 <0.3.0-0`（开发和测试用的是 `0.2.2-rc.5`）：`npm i -g @deepseek-ai/dsh`
+- DSH `>=0.2.2-rc.3 <0.4.0-0`（已在空白 Windows 11 环境下实测 `0.2.2-rc.5` 与 `0.3.0-rc.4`）：`npm i -g @deepseek-ai/dsh`
+- Node.js 满足所用 DSH 版本的要求（`DSH 0.3.0+` 需 `^24.22.3` 或 `>=26.13.1`；`DSH 0.2.2-rc.5` 需 `>=24.9.0`）
 - `dsh plugin` 会调用系统里的 `pnpm`，需要先装好：`npm i -g pnpm@11`
 
 仓库里提交了构建产物（`lib/`、`client/`），从 GitHub 安装时不需要构建，也不会触发 pnpm 的构建脚本拦截（见 `docs/adr/0003-commit-build-output.md`）。
